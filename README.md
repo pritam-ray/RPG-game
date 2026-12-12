@@ -32,8 +32,8 @@ A choice-driven, AI-powered interactive text RPG where every decision shapes you
 
 ## 🛠️ Tech Stack
 
-- **Frontend:** React 18, Vite 5, Axios, CSS3
-- **Backend:** Node.js (v18+/v20+), Express 4, `cors`, `dotenv`, `openai` Node SDK (pointed at OpenAI-compatible free endpoints)
+- **Frontend:** React 18, Vite 5, native `fetch`, CSS3
+- **Backend:** Node.js (v18+/v20+), Express 4, `cors`, `dotenv`, native `fetch` (pointed at OpenAI-compatible free endpoints)
 - **Deployment Ready:** Configured for Netlify (frontend) + Render / Railway (backend)
 
 ---
@@ -46,8 +46,10 @@ RPG-game/
 │   ├── routes/
 │   │   └── game.js          # Session management, progression, level-ups & game routes
 │   ├── services/
-│   │   └── openai.js        # Multi-provider AI client, key/model failover, JSON normalization & Mock Mode
-│   ├── server.js            # Express app, /health endpoint & error handling
+│   │   └── ai.js            # Multi-provider AI client, key/model failover, JSON normalization & Mock Mode
+│   ├── tests/
+│   │   └── game.test.js     # Unit and HTTP integration tests (node:test)
+│   ├── server.js            # Express app, rate limiter, /health endpoint & error handling
 │   ├── .env.example         # Environment template for free AI providers
 │   └── package.json
 ├── frontend/
@@ -55,11 +57,9 @@ RPG-game/
 │   │   ├── components/
 │   │   │   ├── CharacterStats.jsx
 │   │   │   ├── ChoiceButtons.jsx
-│   │   │   ├── GameHistory.jsx
-│   │   │   ├── StoryDisplay.jsx
 │   │   │   └── ThemeSelector.jsx
 │   │   ├── services/
-│   │   │   └── api.js       # Axios client with cold-start timeout handling
+│   │   │   └── api.js       # Fetch client with cold-start timeout handling
 │   │   ├── styles/
 │   │   │   └── App.css
 │   │   ├── App.jsx
@@ -140,6 +140,12 @@ cd frontend
 npm run dev
 ```
 
+Run backend tests:
+```bash
+cd backend
+npm test
+```
+
 Open `http://localhost:5173` in your browser.
 
 ---
@@ -159,6 +165,7 @@ Open `http://localhost:5173` in your browser.
 - `CEREBRAS_MODEL` — Defaults to `gpt-oss-120b`
 - `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` — Custom OpenAI-compatible provider (e.g., `http://localhost:11434/v1` for Ollama)
 - `MOCK_MODE` — Set `true` to force local Mock Mode
+- `RATE_LIMIT_MAX` — Max `POST /api/game/*` requests per minute per IP (default: `60`)
 - `PORT` — Backend server port (default: `3001`)
 
 ### Frontend (`frontend/.env` or `frontend/.env.production`)

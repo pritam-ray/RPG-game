@@ -1,134 +1,66 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ThemeSelector from './components/ThemeSelector';
 import CharacterStats from './components/CharacterStats';
-import StoryDisplay from './components/StoryDisplay';
 import ChoiceButtons from './components/ChoiceButtons';
-import GameHistory from './components/GameHistory';
 import { gameAPI } from './services/api';
 import './styles/App.css';
 
+const STORAGE_KEY = 'dungeonMasterSession';
+
 function App() {
-  const [gameState, setGameState] = useState('theme-selection'); // theme-selection, playing
   const [themes, setThemes] = useState([]);
   const [themesLoading, setThemesLoading] = useState(true);
-  const [selectedTheme, setSelectedTheme] = useState(null);
-  const [sessionId, setSessionId] = useState(null);
   const [characterName, setCharacterName] = useState('');
-  const [characterStats, setCharacterStats] = useState(null);
-  const [inventory, setInventory] = useState([]);
-  const [currentNarration, setCurrentNarration] = useState('');
-  const [currentChoices, setCurrentChoices] = useState([]);
-  const [storyHistory, setStoryHistory] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [statChanges, setStatChanges] = useState(null);
-  const [itemChanges, setItemChanges] = useState(null);
-  const [turnCount, setTurnCount] = useState(0);
-  const [achievements, setAchievements] = useState([]);
-  const [newAchievements, setNewAchievements] = useState([]);
-  const [storyArc, setStoryArc] = useState('beginning');
-  const [isGameEnding, setIsGameEnding] = useState(false);
-  const [isGameOver, setIsGameOver] = useState(false);
-  const [gameOverReason, setGameOverReason] = useState(null);
+  const [session, setSession] = useState(null);
   const [savedSessionId, setSavedSessionId] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [lastAction, setLastAction] = useState(null);
+  const [error, setError] = useState(null);
+  const [notices, setNotices] = useState({ achievements: [], stats: null, items: null });
 
-  const timersRef = useRef({ achievements: null, stats: null, items: null });
+  const timersRef = useRef({});
 
-  const clearNotificationTimers = () => {
-    Object.keys(timersRef.current).forEach((key) => {
-      if (timersRef.current[key]) {
-        clearTimeout(timersRef.current[key]);
-        timersRef.current[key] = null;
-      }
-    });
+  const clearTimers = () => {
+    Object.values(timersRef.current).forEach(clearTimeout);
+    timersRef.current = {};
+  };
+
+  const flashNotice = (key, value, durationMs) => {
+    if (timersRef.current[key]) clearTimeout(timersRef.current[key]);
+    setNotices((prev) => ({ ...prev, [key]: value }));
+    timersRef.current[key] = setTimeout(() => {
+      setNotices((prev) => ({ ...prev, [key]: key === 'achievements' ? [] : null }));
+    }, durationMs);
+  };
+
+  const resetNotices = () => {
+    clearTimers();
+    setNotices({ achievements: [], stats: null, items: null });
+    setLastAction(null);
   };
 
   useEffect(() => {
-    gameAPI.checkHealth().catch((err) => {
-      console.warn('Backend wake-up call initiated/pending:', err.message);
-    });
-
+    gameAPI.checkHealth().catch(() => {});
     loadThemes();
     loadSavedSession();
-
-    return () => clearNotificationTimers();
+    return clearTimers;
   }, []);
 
   const loadSavedSession = async () => {
     try {
-      const savedSession = localStorage.getItem('dungeonMasterSession');
-      if (!savedSession) return;
-
-      const session = JSON.parse(savedSession);
-      if (!session?.sessionId) {
-        localStorage.removeItem('dungeonMasterSession');
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved?.sessionId) {
+        localStorage.removeItem(STORAGE_KEY);
         return;
       }
-
-      try {
-        const state = await gameAPI.getGameState(session.sessionId);
-        if (state) {
-          setSavedSessionId(session.sessionId);
-        }
-      } catch (err) {
-        if (err.response?.status === 404) {
-          console.warn('Saved session expired on server. Clearing from storage.');
-          localStorage.removeItem('dungeonMasterSession');
-        } else {
-          console.warn('Could not verify saved session yet:', err.message);
-        }
-      }
+      const state = await gameAPI.getGameState(saved.sessionId);
+      if (state) setSavedSessionId(saved.sessionId);
     } catch (err) {
-      console.error('Failed to parse saved session:', err);
-      localStorage.removeItem('dungeonMasterSession');
-    }
-  };
-
-  const handleResumeSession = async () => {
-    if (!savedSessionId || loading) return;
-    try {
-      setLoading(true);
-      setError(null);
-      clearNotificationTimers();
-      setStatChanges(null);
-      setItemChanges(null);
-      setNewAchievements([]);
-      setLastAction(null);
-
-      const state = await gameAPI.getGameState(savedSessionId);
-
-      setSessionId(savedSessionId);
-      setSelectedTheme(state.theme);
-      setCharacterName(state.characterName || 'Adventurer');
-      setCharacterStats(state.characterStats);
-      setInventory(state.inventory || []);
-      setTurnCount(state.turnCount || 0);
-      setAchievements(state.achievements || []);
-      setStoryArc(state.storyArc || 'beginning');
-      setIsGameEnding(state.isGameEnding || false);
-      setIsGameOver(state.isGameOver || false);
-      setGameOverReason(state.gameOverReason || null);
-      setStoryHistory(state.storyHistory || []);
-
-      if (state.storyHistory && state.storyHistory.length > 0) {
-        const lastEntry = state.storyHistory[state.storyHistory.length - 1];
-        setCurrentNarration(lastEntry.narration || '');
-        setCurrentChoices(lastEntry.choices || []);
+      if (err.status === 404 || err instanceof SyntaxError) {
+        localStorage.removeItem(STORAGE_KEY);
       }
-
-      setGameState('playing');
-      setLoading(false);
-    } catch (err) {
-      if (err.response?.status === 404) {
-        localStorage.removeItem('dungeonMasterSession');
-        setSavedSessionId(null);
-        setError('Saved session expired on server. Please start a new adventure.');
-      } else {
-        setError(err.response?.data?.error || 'Failed to resume game. Please try again.');
-      }
-      setLoading(false);
-      console.error(err);
     }
   };
 
@@ -137,15 +69,13 @@ function App() {
     setError(null);
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        const themesData = await gameAPI.getThemes();
-        setThemes(Array.isArray(themesData) ? themesData : []);
+        const data = await gameAPI.getThemes();
+        setThemes(Array.isArray(data) ? data : []);
         setThemesLoading(false);
         return;
       } catch (err) {
-        const status = err.response?.status;
-        const isTransient = !status || status >= 500;
-        if (attempt < retries && isTransient) {
-          await new Promise((resolve) => setTimeout(resolve, 2500));
+        if (attempt < retries && (!err.status || err.status >= 500)) {
+          await new Promise((r) => setTimeout(r, 2500));
           continue;
         }
         setError('Failed to reach the backend server. Please wait a moment and retry.');
@@ -154,162 +84,128 @@ function App() {
     }
   };
 
+  const handleResumeSession = async () => {
+    if (!savedSessionId || loading) return;
+    try {
+      setLoading(true);
+      setError(null);
+      resetNotices();
+      const state = await gameAPI.getGameState(savedSessionId);
+      setCharacterName(state.characterName || 'Adventurer');
+      setSession({ ...state, sessionId: savedSessionId });
+    } catch (err) {
+      if (err.status === 404) {
+        localStorage.removeItem(STORAGE_KEY);
+        setSavedSessionId(null);
+        setError('Saved session expired on server. Please start a new adventure.');
+      } else {
+        setError(err.message || 'Failed to resume game.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSelectTheme = async (themeId) => {
     if (loading) return;
     try {
       setLoading(true);
       setError(null);
-      setSelectedTheme(themeId);
-      clearNotificationTimers();
+      resetNotices();
 
       const finalName = characterName.trim() || 'Adventurer';
-      const response = await gameAPI.startGame(themeId, finalName);
+      const data = await gameAPI.startGame(themeId, finalName);
 
-      setSessionId(response.sessionId);
-      setCharacterName(response.characterName || finalName);
-      setCurrentNarration(response.narration || '');
-      setCurrentChoices(response.choices || []);
-      setCharacterStats(response.characterStats);
-      setInventory(response.inventory || []);
-      setTurnCount(response.turnCount || 0);
-      setAchievements(response.achievements || []);
-      setStoryArc(response.storyArc || 'beginning');
-      setIsGameEnding(response.isGameEnding || false);
-      setIsGameOver(response.isGameOver || false);
-      setGameOverReason(response.gameOverReason || null);
-      setStoryHistory([{
-        narration: response.narration || '',
-        choices: response.choices || [],
-        playerAction: null,
-      }]);
+      setCharacterName(data.characterName || finalName);
+      setSession({
+        sessionId: data.sessionId,
+        theme: themeId,
+        characterName: data.characterName || finalName,
+        characterStats: data.characterStats,
+        inventory: data.inventory || [],
+        turnCount: data.turnCount || 0,
+        achievements: data.achievements || [],
+        storyArc: data.storyArc || 'beginning',
+        isGameOver: Boolean(data.isGameOver),
+        gameOverReason: data.gameOverReason || null,
+        storyHistory: [{ narration: data.narration || '', choices: data.choices || [], playerAction: null }],
+      });
 
-      localStorage.setItem('dungeonMasterSession', JSON.stringify({
-        sessionId: response.sessionId,
-        responseId: response.responseId,
-        timestamp: Date.now()
-      }));
-
-      setGameState('playing');
-      setLoading(false);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId: data.sessionId, timestamp: Date.now() }));
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to start game. Please try again.');
+      setError(err.message || 'Failed to start game. Please try again.');
+    } finally {
       setLoading(false);
-      console.error(err);
     }
   };
 
   const handleChoice = async (choice) => {
-    if (loading || isGameOver) return;
+    if (loading || !session || session.isGameOver) return;
     try {
       setLoading(true);
       setError(null);
-      clearNotificationTimers();
-      setStatChanges(null);
-      setItemChanges(null);
+      resetNotices();
       setLastAction(choice);
 
-      const response = await gameAPI.sendAction(sessionId, choice);
+      const data = await gameAPI.sendAction(session.sessionId, choice);
+      const unlocked = data.newAchievements || [];
 
-      setStoryHistory((prev) => {
-        const updated = prev.map((entry, idx) =>
-          idx === prev.length - 1 ? { ...entry, playerAction: choice } : entry
+      setSession((prev) => {
+        const history = prev.storyHistory.map((entry, idx) =>
+          idx === prev.storyHistory.length - 1 ? { ...entry, playerAction: choice } : entry
         );
-        updated.push({
-          narration: response.narration || '',
-          choices: response.choices || [],
-          playerAction: null,
-        });
-        return updated;
+        history.push({ narration: data.narration || '', choices: data.choices || [], playerAction: null });
+        return {
+          ...prev,
+          characterStats: data.characterStats,
+          inventory: data.inventory || [],
+          turnCount: data.turnCount || 0,
+          storyArc: data.storyArc || prev.storyArc,
+          isGameOver: Boolean(data.isGameOver),
+          gameOverReason: data.gameOverReason || null,
+          achievements: Array.from(new Set([...(prev.achievements || []), ...unlocked])),
+          storyHistory: history,
+        };
       });
 
-      setCurrentNarration(response.narration || '');
-      setCurrentChoices(response.choices || []);
-      setCharacterStats(response.characterStats);
-      setInventory(response.inventory || []);
-      setTurnCount(response.turnCount || 0);
-      setStoryArc(response.storyArc || 'beginning');
-      setIsGameEnding(response.isGameEnding || false);
-      setIsGameOver(response.isGameOver || false);
-      setGameOverReason(response.gameOverReason || null);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId: session.sessionId, timestamp: Date.now() }));
 
-      const savedSession = localStorage.getItem('dungeonMasterSession');
-      if (savedSession) {
-        const session = JSON.parse(savedSession);
-        session.responseId = response.responseId;
-        session.timestamp = Date.now();
-        localStorage.setItem('dungeonMasterSession', JSON.stringify(session));
+      if (unlocked.length > 0) flashNotice('achievements', unlocked, 5000);
+      if (data.statChanges && Object.values(data.statChanges).some((v) => v !== 0)) {
+        flashNotice('stats', data.statChanges, 3000);
       }
-
-      if (response.achievements && response.achievements.length > 0) {
-        setAchievements((prev) => Array.from(new Set([...prev, ...response.achievements])));
+      if (data.itemsFound?.length || data.itemsUsed?.length) {
+        flashNotice('items', { found: data.itemsFound || [], used: data.itemsUsed || [] }, 4000);
       }
-
-      if (response.newAchievements && response.newAchievements.length > 0) {
-        setNewAchievements(response.newAchievements);
-        timersRef.current.achievements = setTimeout(() => setNewAchievements([]), 5000);
-      }
-
-      if (response.statChanges && Object.values(response.statChanges).some((v) => v !== 0)) {
-        setStatChanges(response.statChanges);
-        timersRef.current.stats = setTimeout(() => setStatChanges(null), 3000);
-      }
-
-      const hasItemChanges =
-        (response.itemsFound && response.itemsFound.length > 0) ||
-        (response.itemsUsed && response.itemsUsed.length > 0);
-
-      if (hasItemChanges) {
-        setItemChanges({
-          found: response.itemsFound || [],
-          used: response.itemsUsed || []
-        });
-        timersRef.current.items = setTimeout(() => setItemChanges(null), 4000);
-      }
-
-      setLastAction(null);
-      setLoading(false);
 
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to process action. Please try again.');
+      setError(err.message || 'Failed to process action. Please try again.');
+    } finally {
       setLastAction(null);
       setLoading(false);
-      console.error(err);
     }
   };
 
   const handleNewGame = () => {
-    clearNotificationTimers();
-    localStorage.removeItem('dungeonMasterSession');
-
-    setGameState('theme-selection');
-    setSessionId(null);
-    setSelectedTheme(null);
-    setCurrentNarration('');
-    setCurrentChoices([]);
-    setCharacterStats(null);
-    setInventory([]);
-    setStoryHistory([]);
-    setError(null);
-    setStatChanges(null);
-    setItemChanges(null);
-    setTurnCount(0);
-    setAchievements([]);
-    setNewAchievements([]);
-    setStoryArc('beginning');
-    setIsGameEnding(false);
-    setIsGameOver(false);
-    setGameOverReason(null);
+    resetNotices();
+    localStorage.removeItem(STORAGE_KEY);
+    setSession(null);
     setSavedSessionId(null);
-    setLastAction(null);
+    setError(null);
   };
+
+  const currentEntry = session?.storyHistory?.[session.storyHistory.length - 1];
+  const currentNarration = currentEntry?.narration || '';
+  const currentChoices = currentEntry?.choices || [];
+  const isGameEnding = (session?.turnCount || 0) >= 450;
 
   return (
     <div className="app">
       {error && (
         <div className="error-banner">
           <span>{error}</span>
-          {gameState === 'theme-selection' && themes.length === 0 && !themesLoading && (
+          {!session && themes.length === 0 && !themesLoading && (
             <button className="retry-button" onClick={() => loadThemes()}>
               Retry
             </button>
@@ -318,7 +214,7 @@ function App() {
         </div>
       )}
 
-      {gameState === 'theme-selection' && (
+      {!session ? (
         <ThemeSelector
           themes={themes}
           themesLoading={themesLoading}
@@ -330,9 +226,7 @@ function App() {
           hasSavedSession={!!savedSessionId}
           onResumeSession={handleResumeSession}
         />
-      )}
-
-      {gameState === 'playing' && (
+      ) : (
         <div className="game-container">
           <div className="game-header">
             <h1>🎲 AI Dungeon Master</h1>
@@ -343,93 +237,105 @@ function App() {
 
           <div className="progress-container">
             <div className="progress-info">
-              <span>📊 Turn {turnCount}/475 ({Math.floor((turnCount / 475) * 100)}%)</span>
-              <span>📖 {storyArc.toUpperCase()}</span>
-              <span>🏆 {achievements.length} Achievements</span>
+              <span>📊 Turn {session.turnCount}/475 ({Math.floor((session.turnCount / 475) * 100)}%)</span>
+              <span>📖 {session.storyArc.toUpperCase()}</span>
+              <span>🏆 {session.achievements.length} Achievements</span>
             </div>
             <div className="progress-bar">
               <div
                 className="progress-fill"
-                style={{ width: `${Math.min(100, (turnCount / 475) * 100)}%` }}
+                style={{ width: `${Math.min(100, (session.turnCount / 475) * 100)}%` }}
               />
             </div>
             {isGameEnding && (
-              <div className="ending-warning">
-                ⚠️ Story approaching conclusion...
-              </div>
+              <div className="ending-warning">⚠️ Story approaching conclusion...</div>
             )}
           </div>
 
-          {newAchievements && newAchievements.length > 0 && (
+          {notices.achievements.length > 0 && (
             <div className="achievement-notification">
-              🏆 Achievement Unlocked: {newAchievements.join(', ')}
+              🏆 Achievement Unlocked: {notices.achievements.join(', ')}
             </div>
           )}
 
           <div className="game-layout">
             <div className="main-content">
-              <StoryDisplay narration={currentNarration} loading={loading} lastAction={lastAction} />
+              <div className="story-display">
+                {currentNarration && (
+                  <div className={`narration ${loading ? 'narration-loading' : ''}`}>
+                    {currentNarration
+                      .split('\n')
+                      .filter((p) => p.trim() !== '')
+                      .map((paragraph, index) => (
+                        <p key={index}>{paragraph}</p>
+                      ))}
+                  </div>
+                )}
 
-              {statChanges && (
+                {lastAction && loading && (
+                  <div className="pending-action">
+                    <span className="action-tag">YOUR ACTION</span>
+                    <span className="action-text">"{lastAction}"</span>
+                  </div>
+                )}
+
+                {loading && (
+                  <div className="story-loading-inline">
+                    <div className="spinner-small"></div>
+                    <span>The Dungeon Master is writing the next chapter...</span>
+                  </div>
+                )}
+              </div>
+
+              {notices.stats && (
                 <div className="stat-changes-notification">
-                  {Object.entries(statChanges).map(([stat, change]) => {
-                    if (change !== 0) {
-                      return (
-                        <div key={stat} className={change > 0 ? 'stat-gain' : 'stat-loss'}>
-                          {stat}: {change > 0 ? '+' : ''}{change}
-                        </div>
-                      );
-                    }
-                    return null;
-                  })}
+                  {Object.entries(notices.stats).map(([stat, change]) =>
+                    change !== 0 ? (
+                      <div key={stat} className={change > 0 ? 'stat-gain' : 'stat-loss'}>
+                        {stat}: {change > 0 ? '+' : ''}{change}
+                      </div>
+                    ) : null
+                  )}
                 </div>
               )}
 
-              {itemChanges && (
+              {notices.items && (
                 <div className="item-changes-notification">
-                  {itemChanges.found.length > 0 && (
+                  {notices.items.found.length > 0 && (
                     <div className="items-found">
-                      {itemChanges.found.map((item, index) => (
-                        <div key={`found-${index}`} className="item-found">
-                          ✨ Found: {item}
-                        </div>
+                      {notices.items.found.map((item, idx) => (
+                        <div key={`found-${idx}`} className="item-found">✨ Found: {item}</div>
                       ))}
                     </div>
                   )}
-                  {itemChanges.used.length > 0 && (
+                  {notices.items.used.length > 0 && (
                     <div className="items-used">
-                      {itemChanges.used.map((item, index) => (
-                        <div key={`used-${index}`} className="item-used">
-                          📦 Used: {item}
-                        </div>
+                      {notices.items.used.map((item, idx) => (
+                        <div key={`used-${idx}`} className="item-used">📦 Used: {item}</div>
                       ))}
                     </div>
                   )}
                 </div>
               )}
 
-              {!loading && currentChoices.length > 0 && !isGameOver && (
-                <ChoiceButtons
-                  choices={currentChoices}
-                  onChoice={handleChoice}
-                  disabled={loading}
-                />
+              {!loading && currentChoices.length > 0 && !session.isGameOver && (
+                <ChoiceButtons choices={currentChoices} onChoice={handleChoice} disabled={loading} />
               )}
 
-              {isGameOver && (
+              {session.isGameOver && (
                 <div className="game-over-container">
                   <div className="game-over-badge">
-                    {characterStats && characterStats.health <= 0 ? '💀' : '🎭'} GAME OVER
+                    {session.characterStats?.health <= 0 ? '💀' : '🎭'} GAME OVER
                   </div>
                   <div className="game-over-reason">
-                    {gameOverReason || 'Your journey has ended'}
+                    {session.gameOverReason || 'Your journey has ended'}
                   </div>
                   <div className="game-over-stats">
                     <h3>📊 Final Statistics</h3>
-                    <p>🎯 Turns Survived: {turnCount}</p>
-                    <p>⭐ Level Reached: {characterStats?.level || 1}</p>
-                    <p>🏆 Achievements: {achievements.length}</p>
-                    <p>📖 Story Phase: {storyArc}</p>
+                    <p>🎯 Turns Survived: {session.turnCount}</p>
+                    <p>⭐ Level Reached: {session.characterStats?.level || 1}</p>
+                    <p>🏆 Achievements: {session.achievements.length}</p>
+                    <p>📖 Story Phase: {session.storyArc}</p>
                   </div>
                   <button className="new-game-button-large" onClick={handleNewGame}>
                     Start New Adventure
@@ -439,18 +345,32 @@ function App() {
             </div>
 
             <div className="sidebar">
-              {characterStats && (
+              {session.characterStats && (
                 <CharacterStats
-                  stats={characterStats}
-                  inventory={inventory}
-                  characterName={characterName}
+                  stats={session.characterStats}
+                  inventory={session.inventory}
+                  characterName={session.characterName}
                 />
               )}
             </div>
           </div>
 
-          {storyHistory.length > 1 && (
-            <GameHistory history={storyHistory} />
+          {session.storyHistory.length > 1 && (
+            <div className="game-history">
+              <h3>📜 Story History</h3>
+              <div className="history-entries">
+                {session.storyHistory.slice(0, -1).map((entry, index) => (
+                  <div key={index} className="history-entry">
+                    <div className="history-narration">{entry.narration}</div>
+                    {entry.playerAction && (
+                      <div className="history-action">
+                        <strong>You chose:</strong> {entry.playerAction}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}
