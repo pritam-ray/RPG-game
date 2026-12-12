@@ -32,15 +32,20 @@ async function request(path, options = {}) {
 export const gameAPI = {
   checkHealth: () => request('/health'),
   getThemes: () => request('/api/game/themes'),
-  startGame: (theme, characterName) =>
+  startGame: (theme, characterName, characterClass, maxTurns) =>
     request('/api/game/start', {
       method: 'POST',
-      body: JSON.stringify({ theme, characterName }),
+      body: JSON.stringify({ theme, characterName, characterClass, maxTurns }),
     }),
   sendAction: (sessionId, action) =>
     request('/api/game/action', {
       method: 'POST',
       body: JSON.stringify({ sessionId, action }),
+    }),
+  restoreGame: (snapshot) =>
+    request('/api/game/restore', {
+      method: 'POST',
+      body: JSON.stringify(snapshot),
     }),
   getGameState: (sessionId) => request(`/api/game/state/${sessionId}`),
 };

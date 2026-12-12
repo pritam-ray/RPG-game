@@ -1,7 +1,17 @@
 import React from 'react';
-import { BagIcon, HeartIcon, SparkIcon, TrophyIcon } from './Icons';
+import { BagIcon, HeartIcon, SparkIcon, TrophyIcon, UsersIcon } from './Icons';
 
-function CharacterStats({ stats, inventory, characterName, achievements }) {
+function CharacterStats({
+  stats,
+  inventory,
+  characterName,
+  characterClass,
+  achievements,
+  relationships,
+  onUseItem,
+  disabled,
+  isGameOver,
+}) {
   const maxHealth = stats.maxHealth || 100;
   const maxMana = stats.maxMana || 50;
   const healthPct = Math.min(100, Math.max(0, (stats.health / maxHealth) * 100));
@@ -9,6 +19,7 @@ function CharacterStats({ stats, inventory, characterName, achievements }) {
   const level = stats.level || 1;
   const xpTarget = level * 100;
   const xpPct = Math.min(100, Math.max(0, ((stats.experience || 0) / xpTarget) * 100));
+  const relationshipList = Object.entries(relationships || {});
 
   const healthColor = healthPct > 65 ? '#4ade80' : healthPct > 30 ? '#f59e0b' : '#f87171';
 
@@ -16,7 +27,10 @@ function CharacterStats({ stats, inventory, characterName, achievements }) {
     <aside className="character-stats" aria-label="Character sheet">
       <div className="sheet-section sheet-identity">
         <div className="identity-row">
-          <h2>{characterName || 'Adventurer'}</h2>
+          <div>
+            <h2>{characterName || 'Adventurer'}</h2>
+            {characterClass && <span className="class-label">{characterClass}</span>}
+          </div>
           <span className="level-pill">Level {level}</span>
         </div>
         <div className="xp-row">
@@ -70,20 +84,53 @@ function CharacterStats({ stats, inventory, characterName, achievements }) {
       </div>
 
       <div className="sheet-section">
-        <h3 className="sheet-heading">
-          <BagIcon />
-          <span>Inventory ({inventory?.length || 0})</span>
-        </h3>
+        <div className="sheet-heading-row">
+          <h3 className="sheet-heading">
+            <BagIcon />
+            <span>Inventory ({inventory?.length || 0})</span>
+          </h3>
+          {inventory?.length > 0 && !isGameOver && (
+            <span className="sheet-subhint">Click to use</span>
+          )}
+        </div>
         {inventory && inventory.length > 0 ? (
-          <ul className="tag-list">
+          <div className="tag-list">
             {inventory.map((item, idx) => (
-              <li key={`${item}-${idx}`} className="tag-item">{item}</li>
+              <button
+                type="button"
+                key={`${item}-${idx}`}
+                className="tag-item tag-action"
+                onClick={() => onUseItem?.(item)}
+                disabled={disabled || isGameOver}
+                title={`Use ${item}`}
+              >
+                {item}
+              </button>
             ))}
-          </ul>
+          </div>
         ) : (
           <p className="sheet-empty">Your pack is empty.</p>
         )}
       </div>
+
+      {relationshipList.length > 0 && (
+        <div className="sheet-section">
+          <h3 className="sheet-heading">
+            <UsersIcon />
+            <span>Relationships</span>
+          </h3>
+          <ul className="relationship-list">
+            {relationshipList.map(([npc, standing]) => (
+              <li key={npc} className="relationship-row">
+                <span className="npc-name">{npc}</span>
+                <span className={`standing-pill standing-${String(standing).toLowerCase()}`}>
+                  {standing}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {achievements && achievements.length > 0 && (
         <div className="sheet-section">

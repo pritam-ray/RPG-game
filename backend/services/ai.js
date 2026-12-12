@@ -81,6 +81,7 @@ const MOCK_SCENES = {
       },
     ],
     items: ["Silver Ring", "Iron Key", "Mana Elixir"],
+    npc: "Captain Rowan",
   },
   "sci-fi-space": {
     intro: {
@@ -98,6 +99,7 @@ const MOCK_SCENES = {
       },
     ],
     items: ["Laser Battery", "Data Spike", "Nano-Medkit"],
+    npc: "Commander Vale",
   },
   "horror-gothic": {
     intro: {
@@ -115,6 +117,7 @@ const MOCK_SCENES = {
       },
     ],
     items: ["Holy Water", "Silver Bullet", "Old Ledger"],
+    npc: "Caretaker Graves",
   },
   "cyberpunk": {
     intro: {
@@ -132,6 +135,7 @@ const MOCK_SCENES = {
       },
     ],
     items: ["Chipped Cred", "Access Keycard", "Boost Injector"],
+    npc: "Hex (Netrunner)",
   },
   "post-apocalyptic": {
     intro: {
@@ -149,6 +153,7 @@ const MOCK_SCENES = {
       },
     ],
     items: ["Canned Peaches", "Rifle Round", "Clean Water"],
+    npc: "Scout Mira",
   },
   "steampunk": {
     intro: {
@@ -166,6 +171,7 @@ const MOCK_SCENES = {
       },
     ],
     items: ["Brass Cog", "Ether Canister", "Pneumatic Dart"],
+    npc: "Artificer Finch",
   },
 };
 
@@ -266,8 +272,9 @@ export function getAIProviderStatus() {
   return { mode: "live", providers: Array.from(providers.values()) };
 }
 
-function computeStoryPhase(turnCount) {
-  const pct = Math.min(100, (turnCount / 475) * 100);
+export function computeStoryPhase(turnCount, maxTurns = 75) {
+  const cap = Math.max(10, Number(maxTurns) || 75);
+  const pct = Math.min(100, (turnCount / cap) * 100);
   if (pct < 20) return "beginning";
   if (pct < 50) return "rising";
   if (pct < 75) return "climax";
@@ -275,7 +282,8 @@ function computeStoryPhase(turnCount) {
   return "ending";
 }
 
-function generateMockResponse(gameState, playerAction, turnCount) {
+function generateMockResponse(gameState, playerAction, turnCount, diceRoll) {
+  const maxTurns = gameState.maxTurns || 75;
   const scenePack = MOCK_SCENES[gameState.theme] || MOCK_SCENES["medieval-fantasy"];
 
   if (!playerAction) {
@@ -286,21 +294,21 @@ function generateMockResponse(gameState, playerAction, turnCount) {
       itemsUsed: [],
       achievements: ["A New Beginning"],
       majorChoice: null,
-      relationships: {},
+      relationships: { [scenePack.npc]: "neutral" },
       storyArc: "beginning",
       isGameOver: false,
       gameOverReason: null,
     };
   }
 
-  if (turnCount >= 450) {
+  if (turnCount >= maxTurns) {
     return {
-      narration: `After countless trials, ${gameState.characterName || "Adventurer"} brings the journey to a decisive close.`,
+      narration: `After ${turnCount} fateful turns, ${gameState.characterName || "Adventurer"} brings the journey to a decisive close.`,
       choices: [],
       statChanges: { experience: 50 },
       itemsFound: [],
       itemsUsed: [],
-      achievements: ["Legendary Hero"],
+      achievements: ["Chronicle Complete"],
       majorChoice: "Completed the Journey",
       relationships: {},
       storyArc: "ending",
@@ -310,10 +318,11 @@ function generateMockResponse(gameState, playerAction, turnCount) {
   }
 
   const event = scenePack.events[turnCount % scenePack.events.length];
+  const rollNote = diceRoll ? ` (${diceRoll.label}: ${diceRoll.total})` : "";
   const statChanges = {
     experience: 20 + Math.floor(Math.random() * 15),
-    health: Math.floor(Math.random() * 20) - 10,
-    mana: Math.floor(Math.random() * 16) - 8,
+    health: diceRoll && diceRoll.total < 8 ? -8 : Math.floor(Math.random() * 14) - 4,
+    mana: Math.floor(Math.random() * 14) - 6,
   };
   const roll = Math.random();
   if (roll > 0.8) statChanges.strength = 1;
@@ -321,21 +330,21 @@ function generateMockResponse(gameState, playerAction, turnCount) {
   else if (roll > 0.4) statChanges.charisma = 1;
 
   const itemsFound = Math.random() > 0.7 ? [scenePack.items[Math.floor(Math.random() * scenePack.items.length)]] : [];
-  const itemsUsed = gameState.inventory?.length > 0 && Math.random() > 0.6 ? [gameState.inventory[0]] : [];
+  const itemsUsed = gameState.inventory?.length > 0 && Math.random() > 0.65 ? [gameState.inventory[0]] : [];
   const achievements = [];
   if (turnCount === 3) achievements.push("First Footsteps");
-  if (turnCount === 15) achievements.push("Champion");
+  if (turnCount === 15) achievements.push("Seasoned Adventurer");
 
   return {
-    narration: `You decided to: "${playerAction}".\n\n${event.narration}`,
+    narration: `You decided to: "${playerAction}"${rollNote}.\n\n${event.narration}`,
     choices: event.choices,
     statChanges,
     itemsFound,
     itemsUsed,
     achievements,
     majorChoice: Math.random() > 0.85 ? `Choice at turn ${turnCount}` : null,
-    relationships: {},
-    storyArc: computeStoryPhase(turnCount),
+    relationships: turnCount === 2 ? { [scenePack.npc]: diceRoll?.total >= 12 ? "friendly" : "suspicious" } : {},
+    storyArc: computeStoryPhase(turnCount, maxTurns),
     isGameOver: false,
     gameOverReason: null,
   };
@@ -364,7 +373,7 @@ function toStringArray(value) {
   return [];
 }
 
-export function normalizeStoryResponse(raw, turnCount) {
+export function normalizeStoryResponse(raw, turnCount, maxTurns = 75) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("Parsed AI response is not a JSON object.");
   }
@@ -410,7 +419,7 @@ export function normalizeStoryResponse(raw, turnCount) {
     achievements: toStringArray(raw.achievements),
     majorChoice: typeof raw.majorChoice === "string" && raw.majorChoice.trim() ? raw.majorChoice.trim() : null,
     relationships,
-    storyArc: VALID_STORY_ARCS.has(rawArc) ? rawArc : computeStoryPhase(turnCount),
+    storyArc: VALID_STORY_ARCS.has(rawArc) ? rawArc : computeStoryPhase(turnCount, maxTurns),
     isGameOver,
     gameOverReason: isGameOver
       ? (typeof raw.gameOverReason === "string" && raw.gameOverReason.trim()) || "Your journey has ended"
@@ -458,10 +467,12 @@ function shouldRetryPlainJson(err) {
   );
 }
 
-function buildMessages(gameState, playerAction, turnCount) {
+function buildMessages(gameState, playerAction, turnCount, diceRoll) {
   const {
     theme,
     characterName = "Adventurer",
+    characterClass = "adventurer",
+    maxTurns = 75,
     storyHistory = [],
     characterStats,
     inventory = [],
@@ -472,16 +483,16 @@ function buildMessages(gameState, playerAction, turnCount) {
   } = gameState;
 
   const themeDesc = THEME_DESCRIPTIONS[theme] || THEME_DESCRIPTIONS["medieval-fantasy"];
-  const phase = computeStoryPhase(turnCount);
-  const pct = Math.floor(Math.min(100, (turnCount / 475) * 100));
+  const phase = computeStoryPhase(turnCount, maxTurns);
+  const pct = Math.floor(Math.min(100, (turnCount / maxTurns) * 100));
 
   const systemPrompt = `You are a master Dungeon Master running a choice-driven RPG in ${themeDesc}.
-PROGRESS: ${pct}% (Turn ${turnCount}/475) | Phase: ${phase.toUpperCase()}
+PROGRESS: ${pct}% (Turn ${turnCount}/${maxTurns}) | Phase: ${phase.toUpperCase()}
 RULES:
-- Write 2-3 vivid paragraphs with concrete consequences and callbacks to past choices/relationships.
-- Offer 3-4 distinct choices with real trade-offs. Set isGameOver: true, gameOverReason, and choices: [] only on definitive endings/death.
+- Write 2-3 vivid paragraphs with concrete consequences, factoring in the player's class and d20 outcome when provided.
+- Offer 3-4 distinct choices with real trade-offs. Set isGameOver: true, gameOverReason, and choices: [] on definitive endings/death (and wrap up at Turn ${maxTurns}).
 - Award +10-30 experience for progress; +1 strength/intelligence/charisma for exceptional feats; negative health/mana for damage/spells.
-- Track itemsFound, itemsUsed (exact existing inventory names), achievements, majorChoice, relationships, and storyArc.
+- Track itemsFound, itemsUsed (exact existing inventory names), achievements, majorChoice, relationships (e.g. {"NPC Name": "allied|friendly|neutral|suspicious|hostile"}), and storyArc.
 CRITICAL: Respond with ONE valid JSON object ONLY:
 {"narration":"...","choices":["..."],"statChanges":{"health":0,"mana":0,"strength":0,"intelligence":0,"charisma":0,"experience":0},"itemsFound":[],"itemsUsed":[],"achievements":[],"majorChoice":null,"relationships":{},"storyArc":"${phase}","isGameOver":false,"gameOverReason":null}`;
 
@@ -504,14 +515,16 @@ CRITICAL: Respond with ONE valid JSON object ONLY:
 
   const statsStr = `HP:${characterStats.health}/${characterStats.maxHealth} MP:${characterStats.mana}/${characterStats.maxMana} STR:${characterStats.strength} INT:${characterStats.intelligence} CHA:${characterStats.charisma} LVL:${characterStats.level} XP:${characterStats.experience}`;
   const relStr = Object.entries(relationships).slice(-8).map(([k, v]) => `${k}: ${v}`).join(", ") || "none";
+  const rollStr = diceRoll ? `d20=${diceRoll.roll} +${diceRoll.modifier} (${diceRoll.stat}) => ${diceRoll.total} [${diceRoll.label}]` : "none";
   const context = [
-    `Protagonist: ${characterName}`,
-    `Turn: ${turnCount}/475 | Arc: ${storyArc}`,
+    `Protagonist: ${characterName} (${characterClass})`,
+    `Turn: ${turnCount}/${maxTurns} | Arc: ${storyArc}`,
     `Stats: ${statsStr}`,
     `Inventory: ${inventory.join(", ") || "empty"}`,
     `Relationships: ${relStr}`,
     `Major Choices: ${majorChoices.slice(-6).join(" | ") || "none"}`,
     `Achievements: ${achievements.slice(-6).join(", ") || "none"}`,
+    `Skill Check: ${rollStr}`,
   ].join("\n");
 
   messages.push({
@@ -524,14 +537,15 @@ CRITICAL: Respond with ONE valid JSON object ONLY:
   return messages;
 }
 
-export async function generateStory(gameState, playerAction, nextTurnCount = gameState.turnCount) {
+export async function generateStory(gameState, playerAction, nextTurnCount = gameState.turnCount, diceRoll = null) {
+  const maxTurns = gameState.maxTurns || 75;
   const candidates = getConfiguredCandidates();
   if (candidates.length === 0) {
     await new Promise((resolve) => setTimeout(resolve, 300));
-    return { ...generateMockResponse(gameState, playerAction, nextTurnCount), provider: "mock", model: "mock" };
+    return { ...generateMockResponse(gameState, playerAction, nextTurnCount, diceRoll), provider: "mock", model: "mock" };
   }
 
-  const messages = buildMessages(gameState, playerAction, nextTurnCount);
+  const messages = buildMessages(gameState, playerAction, nextTurnCount, diceRoll);
   const unavailableModels = new Set();
   let lastError = null;
 
@@ -551,7 +565,7 @@ export async function generateStory(gameState, playerAction, nextTurnCount = gam
         }
       }
 
-      const normalized = normalizeStoryResponse(extractJsonObject(content), nextTurnCount);
+      const normalized = normalizeStoryResponse(extractJsonObject(content), nextTurnCount, maxTurns);
       return { ...normalized, provider: candidate.providerId, model: candidate.model };
     } catch (err) {
       console.warn(`⚠️ ${candidate.providerName} (${candidate.model}, Key #${candidate.keyIndex}) failed: ${err.message}`);

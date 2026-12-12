@@ -350,12 +350,88 @@ button {
   text-wrap: pretty;
 }
 
-.setup-bar {
-  display: grid;
-  grid-template-columns: minmax(260px, 420px) 1fr;
+.setup-panel {
+  display: flex;
+  flex-direction: column;
   gap: 20px;
-  align-items: end;
-  margin-bottom: 40px;
+  margin-bottom: 36px;
+}
+
+.setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.name-field {
+  flex: 1 1 280px;
+  max-width: 420px;
+}
+
+.setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.setup-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.option-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pill-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.pill-option:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.pill-option[aria-pressed="true"] {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.pill-hint {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
 .name-field label {
@@ -860,6 +936,12 @@ button {
   color: var(--text-muted);
 }
 
+.delta-dice {
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+  color: var(--accent);
+}
+
 /* Choices & Custom Input */
 .choice-buttons {
   background: var(--surface);
@@ -1167,6 +1249,87 @@ button {
   color: var(--accent);
 }
 
+.class-label {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.sheet-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sheet-heading-row .sheet-heading {
+  margin-bottom: 0;
+}
+
+.sheet-subhint {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.tag-action {
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.tag-action:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.tag-action:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.relationship-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.relationship-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.875rem;
+}
+
+.npc-name {
+  color: var(--text);
+}
+
+.standing-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.standing-allied,
+.standing-friendly {
+  background: var(--success-tint);
+  border-color: rgba(74, 222, 128, 0.35);
+  color: #bbf7d0;
+}
+
+.standing-hostile,
+.standing-enemy,
+.standing-suspicious {
+  background: var(--danger-tint);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+}
 .sheet-empty {
   font-size: 0.875rem;
   color: var(--text-muted);
@@ -1211,10 +1374,6 @@ button {
 @media (max-width: 680px) {
   .app {
     padding: 16px 14px 40px;
-  }
-
-  .setup-bar {
-    grid-template-columns: 1fr;
   }
 
   .themes-grid {

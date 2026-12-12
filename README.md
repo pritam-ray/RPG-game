@@ -19,14 +19,14 @@ A choice-driven, AI-powered interactive text RPG where every decision shapes you
   - Works out of the box with **Groq**, **Google Gemini (AI Studio)**, **OpenRouter (`:free` models)**, **Cerebras**, or any **OpenAI-compatible API** (including local **Ollama** / **LM Studio**).
   - Supports multiple comma-separated API keys per provider and automatic cross-provider failover when rate limits or model errors occur.
   - Built-in **Offline Mock Mode** when no API keys are configured.
-- **Character Progression & Inventory**:
-  - Tracks `Health`, `Mana`, `Strength`, `Intelligence`, `Charisma`, `Level`, and `Experience`.
-  - Automatic level-up scaling (`maxHealth`, `maxMana`, and level milestones).
-  - Dynamic inventory additions/consumptions, achievement unlocks, NPC relationship tracking, and pivotal choice callbacks.
-- **Flexible Gameplay**:
-  - Choose from 3–4 tailored AI-generated options or type any custom free-text action.
+- **Character Progression, Archetypes & Tabletop Checks**:
+  - Choose an archetype (`Adventurer`, `Vanguard`, `Arcanist`, `Envoy`) and campaign length (`Short 25`, `Standard 75`, or `Epic 450` turns).
+  - Automatic d20 skill checks scaled by your character's `Strength`, `Intellect`, or `Charisma` feed into each AI turn.
+  - Tracks `Health`, `Mana`, `Strength`, `Intelligence`, `Charisma`, `Level`, `Experience`, clickable inventory items, milestones, and NPC relationships.
+- **Flexible Gameplay & Portable Saves**:
+  - Choose from 3–4 tailored AI-generated options (`1`–`4` keyboard shortcuts), press `C` for custom actions, or click inventory items directly to use them.
   - 5 narrative phases (`beginning`, `rising`, `climax`, `resolution`, `ending`) plus dramatic early game-over outcomes.
-  - Browser `localStorage` session persistence to resume an active adventure after refreshing.
+  - Browser `localStorage` auto-snapshots with transparent server restore, plus one-click `.json` save Export & Import.
 
 ---
 
@@ -192,8 +192,9 @@ Open `http://localhost:5173` in your browser.
 | :--- | :--- | :--- |
 | `GET` | `/health` | Returns server status and active AI mode/providers |
 | `GET` | `/api/game/themes` | Returns the 6 available RPG themes |
-| `POST` | `/api/game/start` | Starts a new session (`{ theme, characterName }`) |
-| `POST` | `/api/game/action` | Advances the story (`{ sessionId, action }`) |
+| `POST` | `/api/game/start` | Starts a new session (`{ theme, characterName, characterClass, maxTurns }`) |
+| `POST` | `/api/game/action` | Advances the story with a d20 skill check (`{ sessionId, action }`) |
+| `POST` | `/api/game/restore` | Restores a saved or exported JSON game snapshot |
 | `GET` | `/api/game/state/:sessionId` | Retrieves current state & history for resuming |
 
 ---

@@ -33,7 +33,7 @@ export function createApp({ rateLimitMax } = {}) {
   app.set("trust proxy", 1);
   app.use(cors());
   app.use("/api/game", createRateLimiter(rateLimitMax));
-  app.use(express.json({ limit: "32kb" }));
+  app.use(express.json({ limit: "256kb" }));
 
   app.use("/api/game", gameRoutes);
 

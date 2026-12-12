@@ -1,18 +1,47 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { BrandDieIcon, QuillIcon, ThemeIcon } from './Icons';
+
+const CLASS_OPTIONS = [
+  { id: 'adventurer', label: 'Adventurer', hint: 'Balanced' },
+  { id: 'vanguard', label: 'Vanguard', hint: '+STR / HP' },
+  { id: 'arcanist', label: 'Arcanist', hint: '+INT / MP' },
+  { id: 'envoy', label: 'Envoy', hint: '+CHA' },
+];
+
+const LENGTH_OPTIONS = [
+  { turns: 25, label: 'Short (25)' },
+  { turns: 75, label: 'Standard (75)' },
+  { turns: 450, label: 'Epic (450)' },
+];
 
 function ThemeSelector({
   themes,
   themesLoading,
+  wakingBackend,
   onSelectTheme,
   onRetryThemes,
   loading,
   characterName,
   setCharacterName,
+  characterClass,
+  setCharacterClass,
+  maxTurns,
+  setMaxTurns,
   hasSavedSession,
   onResumeSession,
-  onDiscardSave
+  onDiscardSave,
+  onImportSave,
 }) {
+  const fileInputRef = useRef(null);
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onImportSave(file);
+      e.target.value = '';
+    }
+  };
+
   return (
     <main className="theme-selector">
       <header className="theme-header">
@@ -22,53 +51,112 @@ function ThemeSelector({
           </span>
           <h1>AI Dungeon Master</h1>
         </div>
-        <p>Name your protagonist, pick a world, and shape an evolving chronicle across every choice.</p>
+        <p>Name your protagonist, choose an archetype and campaign length, then step into a world.</p>
       </header>
 
-      <section className="setup-bar" aria-label="Character setup">
-        <div className="name-field">
-          <label htmlFor="character-name">Protagonist name</label>
-          <div className="name-input-wrapper">
-            <span className="input-icon">
-              <QuillIcon />
-            </span>
+      <section className="setup-panel" aria-label="Character setup">
+        <div className="setup-row">
+          <div className="name-field">
+            <label htmlFor="character-name">Protagonist name</label>
+            <div className="name-input-wrapper">
+              <span className="input-icon">
+                <QuillIcon />
+              </span>
+              <input
+                id="character-name"
+                type="text"
+                className="character-name-input"
+                placeholder="Adventurer"
+                value={characterName}
+                onChange={(e) => setCharacterName(e.target.value)}
+                disabled={loading}
+                maxLength={25}
+                autoComplete="off"
+              />
+            </div>
+          </div>
+
+          <div className="setup-actions">
+            {hasSavedSession && (
+              <div className="resume-strip">
+                <div className="resume-meta">
+                  <strong>Saved adventure ready</strong>
+                  <span>Pick up where you left off</span>
+                </div>
+                <div className="resume-actions">
+                  <button type="button" className="resume-button" onClick={onResumeSession} disabled={loading}>
+                    Resume
+                  </button>
+                  <button
+                    type="button"
+                    className="discard-button"
+                    onClick={onDiscardSave}
+                    disabled={loading}
+                    aria-label="Discard saved adventure"
+                    title="Discard saved adventure"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            )}
+
             <input
-              id="character-name"
-              type="text"
-              className="character-name-input"
-              placeholder="Adventurer"
-              value={characterName}
-              onChange={(e) => setCharacterName(e.target.value)}
-              disabled={loading}
-              maxLength={25}
-              autoComplete="off"
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleFileChange}
+              hidden
             />
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loading}
+            >
+              Import Save (.json)
+            </button>
           </div>
         </div>
 
-        {hasSavedSession && (
-          <div className="resume-strip">
-            <div className="resume-meta">
-              <strong>Saved adventure ready</strong>
-              <span>Pick up right where you left off</span>
-            </div>
-            <div className="resume-actions">
-              <button type="button" className="resume-button" onClick={onResumeSession} disabled={loading}>
-                Resume
-              </button>
-              <button
-                type="button"
-                className="discard-button"
-                onClick={onDiscardSave}
-                disabled={loading}
-                aria-label="Discard saved adventure"
-                title="Discard saved adventure"
-              >
-                ×
-              </button>
+        <div className="setup-options">
+          <div className="option-group" role="group" aria-label="Archetype">
+            <span className="option-label">Archetype</span>
+            <div className="pill-group">
+              {CLASS_OPTIONS.map((cls) => (
+                <button
+                  type="button"
+                  key={cls.id}
+                  className="pill-option"
+                  aria-pressed={characterClass === cls.id}
+                  onClick={() => setCharacterClass(cls.id)}
+                  disabled={loading}
+                >
+                  <span>{cls.label}</span>
+                  <span className="pill-hint">{cls.hint}</span>
+                </button>
+              ))}
             </div>
           </div>
-        )}
+
+          <div className="option-group" role="group" aria-label="Campaign length">
+            <span className="option-label">Campaign pace</span>
+            <div className="pill-group">
+              {LENGTH_OPTIONS.map((opt) => (
+                <button
+                  type="button"
+                  key={opt.turns}
+                  className="pill-option"
+                  aria-pressed={maxTurns === opt.turns}
+                  onClick={() => setMaxTurns(opt.turns)}
+                  disabled={loading}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </section>
 
       <section className="worlds-section" aria-label="Choose a world">
@@ -82,7 +170,11 @@ function ThemeSelector({
         </div>
 
         {themesLoading ? (
-          <div className="empty-state" aria-live="polite">Loading worlds...</div>
+          <div className="empty-state" aria-live="polite">
+            {wakingBackend
+              ? 'Waking free-tier backend (first load can take 30–60s)...'
+              : 'Loading worlds...'}
+          </div>
         ) : themes.length === 0 ? (
           <div className="empty-state">
             <p>Unable to reach the game server right now.</p>

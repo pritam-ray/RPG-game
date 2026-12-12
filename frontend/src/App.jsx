@@ -16,10 +16,25 @@ function formatLabel(value) {
     .join(' ');
 }
 
+function persistSave(nextSession) {
+  if (!nextSession) return;
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({
+      sessionId: nextSession.sessionId,
+      snapshot: nextSession,
+      timestamp: Date.now(),
+    })
+  );
+}
+
 function App() {
   const [themes, setThemes] = useState([]);
   const [themesLoading, setThemesLoading] = useState(true);
+  const [wakingBackend, setWakingBackend] = useState(false);
   const [characterName, setCharacterName] = useState('');
+  const [characterClass, setCharacterClass] = useState('adventurer');
+  const [maxTurns, setMaxTurns] = useState(75);
   const [session, setSession] = useState(null);
   const [savedSessionId, setSavedSessionId] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -27,7 +42,7 @@ function App() {
   const [error, setError] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [notices, setNotices] = useState({ achievements: [], stats: null, items: null });
+  const [notices, setNotices] = useState({ achievements: [], stats: null, items: null, dice: null });
 
   const timersRef = useRef({});
   const sceneTopRef = useRef(null);
@@ -47,7 +62,7 @@ function App() {
 
   const resetNotices = () => {
     clearTimers();
-    setNotices({ achievements: [], stats: null, items: null });
+    setNotices({ achievements: [], stats: null, items: null, dice: null });
     setLastAction(null);
   };
 
@@ -67,32 +82,50 @@ function App() {
         localStorage.removeItem(STORAGE_KEY);
         return;
       }
+      if (saved.snapshot?.storyHistory?.length > 0) {
+        setSavedSessionId(saved.sessionId);
+      }
       const state = await gameAPI.getGameState(saved.sessionId);
       if (state) setSavedSessionId(saved.sessionId);
     } catch (err) {
-      if (err.status === 404 || err instanceof SyntaxError) {
+      if (err instanceof SyntaxError) {
         localStorage.removeItem(STORAGE_KEY);
+        return;
+      }
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const hasSnapshot = raw && JSON.parse(raw)?.snapshot?.storyHistory?.length > 0;
+      if (err.status === 404 && !hasSnapshot) {
+        localStorage.removeItem(STORAGE_KEY);
+        setSavedSessionId(null);
       }
     }
   };
 
   const loadThemes = async (retries = 2) => {
     setThemesLoading(true);
+    setWakingBackend(false);
     setError(null);
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      try {
-        const data = await gameAPI.getThemes();
-        setThemes(Array.isArray(data) ? data : []);
-        setThemesLoading(false);
-        return;
-      } catch (err) {
-        if (attempt < retries && (!err.status || err.status >= 500)) {
-          await new Promise((r) => setTimeout(r, 2500));
-          continue;
+    const wakeTimer = setTimeout(() => setWakingBackend(true), 3500);
+
+    try {
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          const data = await gameAPI.getThemes();
+          setThemes(Array.isArray(data) ? data : []);
+          setThemesLoading(false);
+          return;
+        } catch (err) {
+          if (attempt < retries && (!err.status || err.status >= 500)) {
+            await new Promise((r) => setTimeout(r, 2500));
+            continue;
+          }
+          setError('Failed to reach the backend server. Wait a moment and retry.');
+          setThemesLoading(false);
         }
-        setError('Failed to reach the backend server. Wait a moment and retry.');
-        setThemesLoading(false);
       }
+    } finally {
+      clearTimeout(wakeTimer);
+      setWakingBackend(false);
     }
   };
 
@@ -102,16 +135,30 @@ function App() {
       setLoading(true);
       setError(null);
       resetNotices();
-      const state = await gameAPI.getGameState(savedSessionId);
+
+      let state;
+      try {
+        state = await gameAPI.getGameState(savedSessionId);
+      } catch (err) {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        if (err.status === 404 && saved?.snapshot) {
+          state = await gameAPI.restoreGame(saved.snapshot);
+        } else {
+          throw err;
+        }
+      }
+
       setCharacterName(state.characterName || 'Adventurer');
-      setSession({ ...state, sessionId: savedSessionId });
+      const restored = { ...state, sessionId: state.sessionId || savedSessionId };
+      setSession(restored);
+      persistSave(restored);
       setHistoryOpen(false);
       setConfirmReset(false);
     } catch (err) {
-      if (err.status === 404) {
+      if (err.status === 404 || err.status === 400) {
         localStorage.removeItem(STORAGE_KEY);
         setSavedSessionId(null);
-        setError('Saved adventure expired on the server. Start a new one below.');
+        setError('Saved adventure could not be restored. Start a new one below.');
       } else {
         setError(err.message || 'Could not resume your saved adventure.');
       }
@@ -125,6 +172,39 @@ function App() {
     setSavedSessionId(null);
   };
 
+  const handleExportSave = () => {
+    if (!session) return;
+    const slug = (session.characterName || 'adventurer').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${slug}-${session.theme}-turn${session.turnCount}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportSave = async (file) => {
+    if (loading) return;
+    try {
+      setLoading(true);
+      setError(null);
+      resetNotices();
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const restored = await gameAPI.restoreGame(parsed);
+      setCharacterName(restored.characterName || 'Adventurer');
+      setSession(restored);
+      persistSave(restored);
+      setHistoryOpen(false);
+      setConfirmReset(false);
+    } catch (err) {
+      setError(err instanceof SyntaxError ? 'Selected file is not valid JSON.' : err.message || 'Could not import save file.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSelectTheme = async (themeId) => {
     if (loading) return;
     try {
@@ -133,26 +213,31 @@ function App() {
       resetNotices();
 
       const finalName = characterName.trim() || 'Adventurer';
-      const data = await gameAPI.startGame(themeId, finalName);
+      const data = await gameAPI.startGame(themeId, finalName, characterClass, maxTurns);
 
-      setCharacterName(data.characterName || finalName);
-      setSession({
+      const nextSession = {
         sessionId: data.sessionId,
         theme: themeId,
         characterName: data.characterName || finalName,
+        characterClass: data.characterClass || formatLabel(characterClass),
+        maxTurns: data.maxTurns || maxTurns,
         characterStats: data.characterStats,
         inventory: data.inventory || [],
+        relationships: data.relationships || {},
+        majorChoices: data.majorChoices || [],
         turnCount: data.turnCount || 0,
         achievements: data.achievements || [],
         storyArc: data.storyArc || 'beginning',
         isGameOver: Boolean(data.isGameOver),
         gameOverReason: data.gameOverReason || null,
         storyHistory: [{ narration: data.narration || '', choices: data.choices || [], playerAction: null }],
-      });
+      };
+
+      setCharacterName(nextSession.characterName);
+      setSession(nextSession);
+      persistSave(nextSession);
       setHistoryOpen(false);
       setConfirmReset(false);
-
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId: data.sessionId, timestamp: Date.now() }));
     } catch (err) {
       setError(err.message || 'Failed to start adventure. Please try again.');
     } finally {
@@ -161,7 +246,7 @@ function App() {
   };
 
   const handleChoice = async (choice) => {
-    if (loading || !session || session.isGameOver) return;
+    if (loading || !session || session.isGameOver) return false;
     try {
       setLoading(true);
       setError(null);
@@ -169,32 +254,47 @@ function App() {
       resetNotices();
       setLastAction(choice);
 
-      const data = await gameAPI.sendAction(session.sessionId, choice);
+      let data;
+      try {
+        data = await gameAPI.sendAction(session.sessionId, choice);
+      } catch (err) {
+        if (err.status === 404) {
+          // Transparently restore session on server restart (e.g. Render spin-down)
+          await gameAPI.restoreGame(session);
+          data = await gameAPI.sendAction(session.sessionId, choice);
+        } else {
+          throw err;
+        }
+      }
+
       const unlocked = data.newAchievements || [];
+      const history = session.storyHistory.map((entry, idx) =>
+        idx === session.storyHistory.length - 1 ? { ...entry, playerAction: choice } : entry
+      );
+      history.push({ narration: data.narration || '', choices: data.choices || [], playerAction: null });
 
-      setSession((prev) => {
-        const history = prev.storyHistory.map((entry, idx) =>
-          idx === prev.storyHistory.length - 1 ? { ...entry, playerAction: choice } : entry
-        );
-        history.push({ narration: data.narration || '', choices: data.choices || [], playerAction: null });
-        return {
-          ...prev,
-          characterStats: data.characterStats,
-          inventory: data.inventory || [],
-          turnCount: data.turnCount || 0,
-          storyArc: data.storyArc || prev.storyArc,
-          isGameOver: Boolean(data.isGameOver),
-          gameOverReason: data.gameOverReason || null,
-          achievements: Array.from(new Set([...(prev.achievements || []), ...unlocked])),
-          storyHistory: history,
-        };
-      });
+      const nextSession = {
+        ...session,
+        characterStats: data.characterStats,
+        inventory: data.inventory || [],
+        relationships: data.relationships || session.relationships || {},
+        majorChoices: data.majorChoices || session.majorChoices || [],
+        turnCount: data.turnCount || 0,
+        maxTurns: data.maxTurns || session.maxTurns || 75,
+        storyArc: data.storyArc || session.storyArc,
+        isGameOver: Boolean(data.isGameOver),
+        gameOverReason: data.gameOverReason || null,
+        achievements: Array.from(new Set([...(session.achievements || []), ...unlocked])),
+        storyHistory: history,
+      };
 
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId: session.sessionId, timestamp: Date.now() }));
+      setSession(nextSession);
+      persistSave(nextSession);
 
       if (unlocked.length > 0) flashNotice('achievements', unlocked, 5000);
+      if (data.diceRoll) flashNotice('dice', data.diceRoll, 5000);
       if (data.statChanges && Object.values(data.statChanges).some((v) => v !== 0)) {
-        flashNotice('stats', data.statChanges, 4000);
+        flashNotice('stats', data.statChanges, 4500);
       }
       if (data.itemsFound?.length || data.itemsUsed?.length) {
         flashNotice('items', { found: data.itemsFound || [], used: data.itemsUsed || [] }, 4500);
@@ -202,12 +302,18 @@ function App() {
 
       const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       sceneTopRef.current?.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
+      return true;
     } catch (err) {
       setError(err.message || 'Action failed. Try again.');
+      return false;
     } finally {
       setLastAction(null);
       setLoading(false);
     }
+  };
+
+  const handleUseItem = (item) => {
+    handleChoice(`Use ${item}`);
   };
 
   const handleNewGame = () => {
@@ -229,10 +335,11 @@ function App() {
   const currentNarration = currentEntry?.narration || '';
   const currentChoices = currentEntry?.choices || [];
   const earlierTurns = session?.storyHistory?.slice(0, -1) || [];
-  const isGameEnding = (session?.turnCount || 0) >= 450;
+  const sessionMaxTurns = session?.maxTurns || 75;
+  const isGameEnding = (session?.turnCount || 0) >= Math.floor(sessionMaxTurns * 0.95);
   const activeThemeName =
     themes.find((t) => t.id === session?.theme)?.name || formatLabel(session?.theme);
-  const progressPct = Math.min(100, ((session?.turnCount || 0) / 475) * 100);
+  const progressPct = Math.min(100, ((session?.turnCount || 0) / sessionMaxTurns) * 100);
 
   return (
     <div className="app" data-theme={session?.theme || 'default'}>
@@ -254,14 +361,20 @@ function App() {
         <ThemeSelector
           themes={themes}
           themesLoading={themesLoading}
+          wakingBackend={wakingBackend}
           onSelectTheme={handleSelectTheme}
           onRetryThemes={() => loadThemes()}
           loading={loading}
           characterName={characterName}
           setCharacterName={setCharacterName}
+          characterClass={characterClass}
+          setCharacterClass={setCharacterClass}
+          maxTurns={maxTurns}
+          setMaxTurns={setMaxTurns}
           hasSavedSession={!!savedSessionId}
           onResumeSession={handleResumeSession}
           onDiscardSave={handleDiscardSave}
+          onImportSave={handleImportSave}
         />
       ) : (
         <div className="game-container">
@@ -279,13 +392,16 @@ function App() {
                   </span>
                 </div>
                 <p className="header-meta tabular">
-                  Turn {session.turnCount} of 475 · {formatLabel(session.storyArc)}
+                  Turn {session.turnCount} of {sessionMaxTurns} · {formatLabel(session.storyArc)}
                   {isGameEnding ? ' · Final Chapter' : ''}
                 </p>
               </div>
             </div>
 
             <div className="header-actions">
+              <button type="button" className="ghost-button" onClick={handleExportSave} disabled={loading}>
+                Export Save
+              </button>
               {confirmReset ? (
                 <>
                   <button type="button" className="danger-button" onClick={handleNewGame}>
@@ -369,8 +485,15 @@ function App() {
                   </div>
                 )}
 
-                {(notices.stats || notices.items) && (
+                {(notices.dice || notices.stats || notices.items) && (
                   <div className="turn-deltas" aria-live="polite">
+                    {notices.dice && (
+                      <span className="delta-chip delta-dice tabular">
+                        d20: {notices.dice.roll}
+                        {notices.dice.modifier > 0 ? `+${notices.dice.modifier}` : ''} ({notices.dice.stat.slice(0, 3).toUpperCase()}) · {notices.dice.label}
+                      </span>
+                    )}
+
                     {notices.stats &&
                       Object.entries(notices.stats).map(([stat, change]) =>
                         change !== 0 ? (
@@ -438,7 +561,12 @@ function App() {
                 stats={session.characterStats}
                 inventory={session.inventory}
                 characterName={session.characterName}
+                characterClass={session.characterClass}
                 achievements={session.achievements}
+                relationships={session.relationships}
+                onUseItem={handleUseItem}
+                disabled={loading}
+                isGameOver={session.isGameOver}
               />
             )}
           </div>

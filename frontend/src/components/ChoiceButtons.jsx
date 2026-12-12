@@ -24,12 +24,14 @@ function ChoiceButtons({ choices, onChoice, disabled }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [choices, onChoice, disabled]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const trimmed = customAction.trim();
     if (!trimmed || disabled) return;
-    onChoice(trimmed);
-    setCustomAction('');
+    const succeeded = await onChoice(trimmed);
+    if (succeeded) {
+      setCustomAction('');
+    }
   };
 
   return (
