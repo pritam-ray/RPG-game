@@ -1,102 +1,104 @@
 import React from 'react';
+import { BagIcon, HeartIcon, SparkIcon, TrophyIcon } from './Icons';
 
-function CharacterStats({ stats, inventory, characterName }) {
-  const getHealthColor = (health) => {
-    if (health > 70) return '#4ade80';
-    if (health > 30) return '#fbbf24';
-    return '#ef4444';
-  };
-
-  const getManaColor = (mana) => {
-    if (mana > 70) return '#60a5fa';
-    if (mana > 30) return '#a78bfa';
-    return '#818cf8';
-  };
-
+function CharacterStats({ stats, inventory, characterName, achievements }) {
   const maxHealth = stats.maxHealth || 100;
   const maxMana = stats.maxMana || 50;
   const healthPct = Math.min(100, Math.max(0, (stats.health / maxHealth) * 100));
   const manaPct = Math.min(100, Math.max(0, (stats.mana / maxMana) * 100));
   const level = stats.level || 1;
-  const xpPct = Math.min(100, Math.max(0, ((stats.experience || 0) / (level * 100)) * 100));
+  const xpTarget = level * 100;
+  const xpPct = Math.min(100, Math.max(0, ((stats.experience || 0) / xpTarget) * 100));
+
+  const healthColor = healthPct > 65 ? '#4ade80' : healthPct > 30 ? '#f59e0b' : '#f87171';
 
   return (
-    <div className="character-stats">
-      <h3>{characterName || 'Adventurer'}</h3>
-
-      <div className="level-container">
-        <div className="level-badge">
-          ⭐ Level {level}
+    <aside className="character-stats" aria-label="Character sheet">
+      <div className="sheet-section sheet-identity">
+        <div className="identity-row">
+          <h2>{characterName || 'Adventurer'}</h2>
+          <span className="level-pill">Level {level}</span>
         </div>
-        <div className="xp-bar">
-          <div className="xp-label">XP: {stats.experience || 0}/{level * 100}</div>
-          <div className="xp-progress">
-            <div
-              className="xp-fill"
-              style={{ width: `${xpPct}%` }}
-            />
+        <div className="xp-row">
+          <div className="xp-meta">
+            <span>Experience</span>
+            <span className="tabular">{stats.experience || 0} / {xpTarget}</span>
+          </div>
+          <div className="meter-track thin">
+            <div className="meter-fill xp-fill" style={{ width: `${xpPct}%` }} />
           </div>
         </div>
       </div>
 
-      <div className="stats-grid">
-        <div className="stat-item health">
-          <div className="stat-label">❤️ Health</div>
-          <div className="stat-bar">
-            <div
-              className="stat-fill"
-              style={{
-                width: `${healthPct}%`,
-                backgroundColor: getHealthColor(healthPct)
-              }}
-            ></div>
+      <div className="sheet-section sheet-vitals">
+        <div className="vital-row">
+          <div className="vital-label">
+            <HeartIcon />
+            <span>Health</span>
+            <span className="vital-value tabular">{stats.health} / {maxHealth}</span>
           </div>
-          <div className="stat-value">{stats.health}/{maxHealth}</div>
-        </div>
-
-        <div className="stat-item mana">
-          <div className="stat-label">✨ Mana</div>
-          <div className="stat-bar">
-            <div
-              className="stat-fill"
-              style={{
-                width: `${manaPct}%`,
-                backgroundColor: getManaColor(manaPct)
-              }}
-            ></div>
+          <div className="meter-track">
+            <div className="meter-fill" style={{ width: `${healthPct}%`, backgroundColor: healthColor }} />
           </div>
-          <div className="stat-value">{stats.mana}/{maxMana}</div>
         </div>
 
-        <div className="stat-item">
-          <div className="stat-label">💪 Strength</div>
-          <div className="stat-value-large">{stats.strength}</div>
-        </div>
-
-        <div className="stat-item">
-          <div className="stat-label">🧠 Intelligence</div>
-          <div className="stat-value-large">{stats.intelligence}</div>
-        </div>
-
-        <div className="stat-item">
-          <div className="stat-label">💬 Charisma</div>
-          <div className="stat-value-large">{stats.charisma}</div>
+        <div className="vital-row">
+          <div className="vital-label">
+            <SparkIcon />
+            <span>Mana</span>
+            <span className="vital-value tabular">{stats.mana} / {maxMana}</span>
+          </div>
+          <div className="meter-track">
+            <div className="meter-fill mana-fill" style={{ width: `${manaPct}%` }} />
+          </div>
         </div>
       </div>
 
-      {inventory && inventory.length > 0 && (
-        <div className="inventory">
-          <h4>🎒 Inventory</h4>
-          <div className="inventory-items">
-            {inventory.map((item, index) => (
-              <div key={index} className="inventory-item">
-                {item}
-              </div>
+      <div className="sheet-section sheet-attributes">
+        <div className="attr-cell">
+          <span className="attr-name">Strength</span>
+          <span className="attr-val tabular">{stats.strength}</span>
+        </div>
+        <div className="attr-cell">
+          <span className="attr-name">Intellect</span>
+          <span className="attr-val tabular">{stats.intelligence}</span>
+        </div>
+        <div className="attr-cell">
+          <span className="attr-name">Charisma</span>
+          <span className="attr-val tabular">{stats.charisma}</span>
+        </div>
+      </div>
+
+      <div className="sheet-section">
+        <h3 className="sheet-heading">
+          <BagIcon />
+          <span>Inventory ({inventory?.length || 0})</span>
+        </h3>
+        {inventory && inventory.length > 0 ? (
+          <ul className="tag-list">
+            {inventory.map((item, idx) => (
+              <li key={`${item}-${idx}`} className="tag-item">{item}</li>
             ))}
-          </div>
+          </ul>
+        ) : (
+          <p className="sheet-empty">Your pack is empty.</p>
+        )}
+      </div>
+
+      {achievements && achievements.length > 0 && (
+        <div className="sheet-section">
+          <h3 className="sheet-heading">
+            <TrophyIcon />
+            <span>Milestones ({achievements.length})</span>
+          </h3>
+          <ul className="tag-list">
+            {achievements.map((ach, idx) => (
+              <li key={`${ach}-${idx}`} className="tag-item milestone-item">{ach}</li>
+            ))}
+          </ul>
         </div>
       )}
-    </div>
+    </aside>
   );
 }
 

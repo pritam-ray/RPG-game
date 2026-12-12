@@ -2,10 +2,19 @@ import React, { useState, useEffect, useRef } from 'react';
 import ThemeSelector from './components/ThemeSelector';
 import CharacterStats from './components/CharacterStats';
 import ChoiceButtons from './components/ChoiceButtons';
+import { BrandDieIcon, ChevronIcon, ThemeIcon, TrophyIcon } from './components/Icons';
 import { gameAPI } from './services/api';
 import './styles/App.css';
 
 const STORAGE_KEY = 'dungeonMasterSession';
+
+function formatLabel(value) {
+  if (!value) return 'Beginning';
+  return String(value)
+    .split('-')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
 
 function App() {
   const [themes, setThemes] = useState([]);
@@ -16,9 +25,12 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [lastAction, setLastAction] = useState(null);
   const [error, setError] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [notices, setNotices] = useState({ achievements: [], stats: null, items: null });
 
   const timersRef = useRef({});
+  const sceneTopRef = useRef(null);
 
   const clearTimers = () => {
     Object.values(timersRef.current).forEach(clearTimeout);
@@ -78,7 +90,7 @@ function App() {
           await new Promise((r) => setTimeout(r, 2500));
           continue;
         }
-        setError('Failed to reach the backend server. Please wait a moment and retry.');
+        setError('Failed to reach the backend server. Wait a moment and retry.');
         setThemesLoading(false);
       }
     }
@@ -93,17 +105,24 @@ function App() {
       const state = await gameAPI.getGameState(savedSessionId);
       setCharacterName(state.characterName || 'Adventurer');
       setSession({ ...state, sessionId: savedSessionId });
+      setHistoryOpen(false);
+      setConfirmReset(false);
     } catch (err) {
       if (err.status === 404) {
         localStorage.removeItem(STORAGE_KEY);
         setSavedSessionId(null);
-        setError('Saved session expired on server. Please start a new adventure.');
+        setError('Saved adventure expired on the server. Start a new one below.');
       } else {
-        setError(err.message || 'Failed to resume game.');
+        setError(err.message || 'Could not resume your saved adventure.');
       }
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleDiscardSave = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setSavedSessionId(null);
   };
 
   const handleSelectTheme = async (themeId) => {
@@ -130,10 +149,12 @@ function App() {
         gameOverReason: data.gameOverReason || null,
         storyHistory: [{ narration: data.narration || '', choices: data.choices || [], playerAction: null }],
       });
+      setHistoryOpen(false);
+      setConfirmReset(false);
 
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId: data.sessionId, timestamp: Date.now() }));
     } catch (err) {
-      setError(err.message || 'Failed to start game. Please try again.');
+      setError(err.message || 'Failed to start adventure. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -144,6 +165,7 @@ function App() {
     try {
       setLoading(true);
       setError(null);
+      setConfirmReset(false);
       resetNotices();
       setLastAction(choice);
 
@@ -172,15 +194,16 @@ function App() {
 
       if (unlocked.length > 0) flashNotice('achievements', unlocked, 5000);
       if (data.statChanges && Object.values(data.statChanges).some((v) => v !== 0)) {
-        flashNotice('stats', data.statChanges, 3000);
+        flashNotice('stats', data.statChanges, 4000);
       }
       if (data.itemsFound?.length || data.itemsUsed?.length) {
-        flashNotice('items', { found: data.itemsFound || [], used: data.itemsUsed || [] }, 4000);
+        flashNotice('items', { found: data.itemsFound || [], used: data.itemsUsed || [] }, 4500);
       }
 
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      sceneTopRef.current?.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
     } catch (err) {
-      setError(err.message || 'Failed to process action. Please try again.');
+      setError(err.message || 'Action failed. Try again.');
     } finally {
       setLastAction(null);
       setLoading(false);
@@ -188,29 +211,42 @@ function App() {
   };
 
   const handleNewGame = () => {
+    if (session && session.turnCount > 0 && !session.isGameOver && !confirmReset) {
+      setConfirmReset(true);
+      timersRef.current.confirmReset = setTimeout(() => setConfirmReset(false), 4000);
+      return;
+    }
     resetNotices();
     localStorage.removeItem(STORAGE_KEY);
     setSession(null);
     setSavedSessionId(null);
+    setConfirmReset(false);
+    setHistoryOpen(false);
     setError(null);
   };
 
   const currentEntry = session?.storyHistory?.[session.storyHistory.length - 1];
   const currentNarration = currentEntry?.narration || '';
   const currentChoices = currentEntry?.choices || [];
+  const earlierTurns = session?.storyHistory?.slice(0, -1) || [];
   const isGameEnding = (session?.turnCount || 0) >= 450;
+  const activeThemeName =
+    themes.find((t) => t.id === session?.theme)?.name || formatLabel(session?.theme);
+  const progressPct = Math.min(100, ((session?.turnCount || 0) / 475) * 100);
 
   return (
-    <div className="app">
+    <div className="app" data-theme={session?.theme || 'default'}>
       {error && (
-        <div className="error-banner">
+        <div className="error-banner" role="alert">
           <span>{error}</span>
           {!session && themes.length === 0 && !themesLoading && (
-            <button className="retry-button" onClick={() => loadThemes()}>
+            <button type="button" className="retry-button" onClick={() => loadThemes()}>
               Retry
             </button>
           )}
-          <button onClick={() => setError(null)} aria-label="Dismiss error">✕</button>
+          <button type="button" className="dismiss-button" onClick={() => setError(null)} aria-label="Dismiss error">
+            ×
+          </button>
         </div>
       )}
 
@@ -225,153 +261,187 @@ function App() {
           setCharacterName={setCharacterName}
           hasSavedSession={!!savedSessionId}
           onResumeSession={handleResumeSession}
+          onDiscardSave={handleDiscardSave}
         />
       ) : (
         <div className="game-container">
-          <div className="game-header">
-            <h1>🎲 AI Dungeon Master</h1>
-            <button className="new-game-button" onClick={handleNewGame}>
-              New Game
-            </button>
-          </div>
+          <header className="game-header">
+            <div className="header-left">
+              <span className="header-brand">
+                <BrandDieIcon size={20} />
+              </span>
+              <div>
+                <div className="header-title-row">
+                  <h1>AI Dungeon Master</h1>
+                  <span className="world-badge">
+                    <ThemeIcon themeId={session.theme} />
+                    <span>{activeThemeName}</span>
+                  </span>
+                </div>
+                <p className="header-meta tabular">
+                  Turn {session.turnCount} of 475 · {formatLabel(session.storyArc)}
+                  {isGameEnding ? ' · Final Chapter' : ''}
+                </p>
+              </div>
+            </div>
 
-          <div className="progress-container">
-            <div className="progress-info">
-              <span>📊 Turn {session.turnCount}/475 ({Math.floor((session.turnCount / 475) * 100)}%)</span>
-              <span>📖 {session.storyArc.toUpperCase()}</span>
-              <span>🏆 {session.achievements.length} Achievements</span>
+            <div className="header-actions">
+              {confirmReset ? (
+                <>
+                  <button type="button" className="danger-button" onClick={handleNewGame}>
+                    Confirm Reset
+                  </button>
+                  <button type="button" className="ghost-button" onClick={() => setConfirmReset(false)}>
+                    Keep Playing
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="ghost-button" onClick={handleNewGame}>
+                  New Adventure
+                </button>
+              )}
             </div>
-            <div className="progress-bar">
-              <div
-                className="progress-fill"
-                style={{ width: `${Math.min(100, (session.turnCount / 475) * 100)}%` }}
-              />
+
+            <div className="header-progress-track" aria-hidden="true">
+              <div className="header-progress-fill" style={{ width: `${progressPct}%` }} />
             </div>
-            {isGameEnding && (
-              <div className="ending-warning">⚠️ Story approaching conclusion...</div>
-            )}
-          </div>
+          </header>
 
           {notices.achievements.length > 0 && (
-            <div className="achievement-notification">
-              🏆 Achievement Unlocked: {notices.achievements.join(', ')}
+            <div className="achievement-toast" role="status" aria-live="polite">
+              <TrophyIcon />
+              <span>Milestone unlocked: {notices.achievements.join(', ')}</span>
             </div>
           )}
 
           <div className="game-layout">
-            <div className="main-content">
-              <div className="story-display">
+            <main className="chronicle-column" ref={sceneTopRef}>
+              {earlierTurns.length > 0 && (
+                <section className="chronicle-drawer" aria-label="Earlier turns">
+                  <button
+                    type="button"
+                    className="chronicle-toggle"
+                    aria-expanded={historyOpen}
+                    onClick={() => setHistoryOpen((open) => !open)}
+                  >
+                    <span>Earlier turns ({earlierTurns.length})</span>
+                    <ChevronIcon open={historyOpen} />
+                  </button>
+
+                  {historyOpen && (
+                    <div className="chronicle-entries">
+                      {earlierTurns.map((entry, idx) => (
+                        <article key={idx} className="chronicle-entry">
+                          <p className="chronicle-narration">{entry.narration}</p>
+                          {entry.playerAction && (
+                            <p className="chronicle-action">You chose: {entry.playerAction}</p>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              <section className="scene-panel" aria-label="Current scene">
                 {currentNarration && (
                   <div className={`narration ${loading ? 'narration-loading' : ''}`}>
                     {currentNarration
                       .split('\n')
                       .filter((p) => p.trim() !== '')
-                      .map((paragraph, index) => (
-                        <p key={index}>{paragraph}</p>
+                      .map((paragraph, idx) => (
+                        <p key={idx}>{paragraph}</p>
                       ))}
                   </div>
                 )}
 
                 {lastAction && loading && (
-                  <div className="pending-action">
-                    <span className="action-tag">YOUR ACTION</span>
-                    <span className="action-text">"{lastAction}"</span>
+                  <div className="pending-action" aria-live="polite">
+                    <span className="pending-label">Your action</span>
+                    <span className="pending-text">"{lastAction}"</span>
                   </div>
                 )}
 
                 {loading && (
-                  <div className="story-loading-inline">
-                    <div className="spinner-small"></div>
-                    <span>The Dungeon Master is writing the next chapter...</span>
+                  <div className="story-loading-inline" aria-live="polite">
+                    <span className="spinner-small" aria-hidden="true" />
+                    <span>Weaving the next scene...</span>
                   </div>
                 )}
-              </div>
 
-              {notices.stats && (
-                <div className="stat-changes-notification">
-                  {Object.entries(notices.stats).map(([stat, change]) =>
-                    change !== 0 ? (
-                      <div key={stat} className={change > 0 ? 'stat-gain' : 'stat-loss'}>
-                        {stat}: {change > 0 ? '+' : ''}{change}
-                      </div>
-                    ) : null
-                  )}
-                </div>
-              )}
+                {(notices.stats || notices.items) && (
+                  <div className="turn-deltas" aria-live="polite">
+                    {notices.stats &&
+                      Object.entries(notices.stats).map(([stat, change]) =>
+                        change !== 0 ? (
+                          <span
+                            key={stat}
+                            className={`delta-chip tabular ${change > 0 ? 'delta-gain' : 'delta-loss'}`}
+                          >
+                            {formatLabel(stat)} {change > 0 ? `+${change}` : change}
+                          </span>
+                        ) : null
+                      )}
 
-              {notices.items && (
-                <div className="item-changes-notification">
-                  {notices.items.found.length > 0 && (
-                    <div className="items-found">
-                      {notices.items.found.map((item, idx) => (
-                        <div key={`found-${idx}`} className="item-found">✨ Found: {item}</div>
-                      ))}
-                    </div>
-                  )}
-                  {notices.items.used.length > 0 && (
-                    <div className="items-used">
-                      {notices.items.used.map((item, idx) => (
-                        <div key={`used-${idx}`} className="item-used">📦 Used: {item}</div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                    {notices.items?.found?.map((item, idx) => (
+                      <span key={`found-${idx}`} className="delta-chip delta-item-found">
+                        + {item}
+                      </span>
+                    ))}
+
+                    {notices.items?.used?.map((item, idx) => (
+                      <span key={`used-${idx}`} className="delta-chip delta-item-used">
+                        − {item}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </section>
 
               {!loading && currentChoices.length > 0 && !session.isGameOver && (
                 <ChoiceButtons choices={currentChoices} onChoice={handleChoice} disabled={loading} />
               )}
 
               {session.isGameOver && (
-                <div className="game-over-container">
-                  <div className="game-over-badge">
-                    {session.characterStats?.health <= 0 ? '💀' : '🎭'} GAME OVER
-                  </div>
-                  <div className="game-over-reason">
-                    {session.gameOverReason || 'Your journey has ended'}
-                  </div>
-                  <div className="game-over-stats">
-                    <h3>📊 Final Statistics</h3>
-                    <p>🎯 Turns Survived: {session.turnCount}</p>
-                    <p>⭐ Level Reached: {session.characterStats?.level || 1}</p>
-                    <p>🏆 Achievements: {session.achievements.length}</p>
-                    <p>📖 Story Phase: {session.storyArc}</p>
-                  </div>
-                  <button className="new-game-button-large" onClick={handleNewGame}>
+                <section className="game-over-panel" aria-label="Adventure complete">
+                  <h2>{session.characterStats?.health <= 0 ? 'Fallen in the Realm' : 'Chronicle Complete'}</h2>
+                  <p className="game-over-reason">{session.gameOverReason || 'Your journey has ended.'}</p>
+
+                  <dl className="game-over-summary">
+                    <div>
+                      <dt>Turns</dt>
+                      <dd className="tabular">{session.turnCount}</dd>
+                    </div>
+                    <div>
+                      <dt>Level</dt>
+                      <dd className="tabular">{session.characterStats?.level || 1}</dd>
+                    </div>
+                    <div>
+                      <dt>Milestones</dt>
+                      <dd className="tabular">{session.achievements.length}</dd>
+                    </div>
+                    <div>
+                      <dt>Final Arc</dt>
+                      <dd>{formatLabel(session.storyArc)}</dd>
+                    </div>
+                  </dl>
+
+                  <button type="button" className="primary-button" onClick={handleNewGame}>
                     Start New Adventure
                   </button>
-                </div>
+                </section>
               )}
-            </div>
+            </main>
 
-            <div className="sidebar">
-              {session.characterStats && (
-                <CharacterStats
-                  stats={session.characterStats}
-                  inventory={session.inventory}
-                  characterName={session.characterName}
-                />
-              )}
-            </div>
+            {session.characterStats && (
+              <CharacterStats
+                stats={session.characterStats}
+                inventory={session.inventory}
+                characterName={session.characterName}
+                achievements={session.achievements}
+              />
+            )}
           </div>
-
-          {session.storyHistory.length > 1 && (
-            <div className="game-history">
-              <h3>📜 Story History</h3>
-              <div className="history-entries">
-                {session.storyHistory.slice(0, -1).map((entry, index) => (
-                  <div key={index} className="history-entry">
-                    <div className="history-narration">{entry.narration}</div>
-                    {entry.playerAction && (
-                      <div className="history-action">
-                        <strong>You chose:</strong> {entry.playerAction}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>

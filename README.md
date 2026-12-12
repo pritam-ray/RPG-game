@@ -57,6 +57,7 @@ RPG-game/
 │   │   ├── components/
 │   │   │   ├── CharacterStats.jsx
 │   │   │   ├── ChoiceButtons.jsx
+│   │   │   ├── Icons.jsx
 │   │   │   └── ThemeSelector.jsx
 │   │   ├── services/
 │   │   │   └── api.js       # Fetch client with cold-start timeout handling

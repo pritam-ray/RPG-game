@@ -1,78 +1,86 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 function ChoiceButtons({ choices, onChoice, disabled }) {
   const [customAction, setCustomAction] = useState('');
-  const [showCustomInput, setShowCustomInput] = useState(false);
+  const inputRef = useRef(null);
 
-  const handleCustomAction = () => {
-    if (customAction.trim()) {
-      onChoice(customAction);
-      setCustomAction('');
-      setShowCustomInput(false);
-    }
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (disabled) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const num = Number(e.key);
+      if (num >= 1 && num <= choices.length) {
+        e.preventDefault();
+        onChoice(choices[num - 1]);
+      } else if (e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [choices, onChoice, disabled]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const trimmed = customAction.trim();
+    if (!trimmed || disabled) return;
+    onChoice(trimmed);
+    setCustomAction('');
   };
 
   return (
-    <div className="choice-buttons">
-      <h3>What do you do?</h3>
-      
+    <section className="choice-buttons" aria-label="Available choices">
+      <div className="choices-header">
+        <h2>What do you do?</h2>
+        <span className="shortcut-hint">Keys 1–{choices.length} or C for custom</span>
+      </div>
+
       <div className="choices-grid">
         {choices.map((choice, index) => (
           <button
+            type="button"
             key={index}
             className="choice-button"
             onClick={() => onChoice(choice)}
             disabled={disabled}
           >
-            <span className="choice-number">{index + 1}</span>
+            <kbd className="choice-key tabular">{index + 1}</kbd>
             <span className="choice-text">{choice}</span>
           </button>
         ))}
       </div>
 
-      <div className="custom-action">
-        {!showCustomInput ? (
-          <button
-            className="custom-action-button"
-            onClick={() => setShowCustomInput(true)}
-            disabled={disabled}
-          >
-            ✍️ Enter Custom Action
-          </button>
-        ) : (
-          <div className="custom-input-container">
-            <input
-              type="text"
-              className="custom-input"
-              placeholder="Describe your action..."
-              value={customAction}
-              onChange={(e) => setCustomAction(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleCustomAction()}
-              maxLength={500}
-              disabled={disabled}
-              autoFocus
-            />
-            <button
-              className="submit-custom"
-              onClick={handleCustomAction}
-              disabled={disabled || !customAction.trim()}
-            >
-              Submit
-            </button>
-            <button
-              className="cancel-custom"
-              onClick={() => {
-                setShowCustomInput(false);
-                setCustomAction('');
-              }}
-              disabled={disabled}
-            >
-              Cancel
-            </button>
-          </div>
+      <form className="custom-action-form" onSubmit={handleSubmit}>
+        <label htmlFor="custom-action-input" className="visually-hidden">
+          Describe a custom action
+        </label>
+        <input
+          ref={inputRef}
+          id="custom-action-input"
+          type="text"
+          className="custom-input"
+          placeholder="Or write your own action..."
+          value={customAction}
+          onChange={(e) => setCustomAction(e.target.value)}
+          maxLength={500}
+          disabled={disabled}
+        />
+        {customAction.length > 350 && (
+          <span className="char-count tabular">{customAction.length}/500</span>
         )}
-      </div>
-    </div>
+        <button
+          type="submit"
+          className="submit-custom"
+          disabled={disabled || !customAction.trim()}
+        >
+          Act
+        </button>
+      </form>
+    </section>
   );
 }
 
