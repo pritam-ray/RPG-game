@@ -83,11 +83,11 @@ If you want to override `frontend/.env.production`:
 ## Testing Your Deployment
 
 1. **Backend Health Check:**
-   - Visit: `https://your-backend-url.onrender.com/health`
+   - Visit: `https://rpg-ai-story-game.onrender.com/health`
    - Should return `"status":"ok"` along with `ai.mode` (`"live"` or `"mock"`) and active providers.
 
 2. **Frontend:**
-   - Visit your Netlify URL
+   - Visit: `https://dungeonmastergame.netlify.app/`
    - Start a game and play several turns
    - Verify no errors in the browser DevTools Console/Network tabs
 

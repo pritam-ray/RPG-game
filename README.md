@@ -2,6 +2,7 @@
 
 A choice-driven, AI-powered interactive text RPG where every decision shapes your character's stats, inventory, NPC relationships, and story arc across a structured 450–500 turn adventure.
 
+**Live Demo:** https://dungeonmastergame.netlify.app/  
 **Repository:** https://github.com/pritam-ray/RPG-game
 
 ---
