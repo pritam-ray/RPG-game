@@ -1,13 +1,15 @@
 import React from 'react';
 
-function ThemeSelector({ 
-  themes, 
-  onSelectTheme, 
-  loading, 
-  characterName, 
-  setCharacterName, 
-  hasSavedSession, 
-  onResumeSession 
+function ThemeSelector({
+  themes,
+  themesLoading,
+  onSelectTheme,
+  onRetryThemes,
+  loading,
+  characterName,
+  setCharacterName,
+  hasSavedSession,
+  onResumeSession
 }) {
   return (
     <div className="theme-selector">
@@ -47,20 +49,41 @@ function ThemeSelector({
         </div>
       </div>
 
-      {loading ? (
+      {loading && (
+        <div className="loading">
+          Forging your opening chapter...
+        </div>
+      )}
+
+      {!loading && themesLoading && (
         <div className="loading">Loading themes...</div>
-      ) : (
+      )}
+
+      {!loading && !themesLoading && themes.length === 0 && (
+        <div className="loading">
+          <p>Could not load adventure themes.</p>
+          {onRetryThemes && (
+            <button className="new-game-button" style={{ marginTop: '16px' }} onClick={onRetryThemes}>
+              Retry Connection
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && !themesLoading && themes.length > 0 && (
         <div className="themes-grid">
           {themes.map((theme) => (
-            <div
+            <button
+              type="button"
               key={theme.id}
               className="theme-card"
               onClick={() => onSelectTheme(theme.id)}
+              disabled={loading}
             >
               <div className="theme-icon">{theme.icon}</div>
               <h3>{theme.name}</h3>
               <p>{theme.description}</p>
-            </div>
+            </button>
           ))}
         </div>
       )}

@@ -1,6 +1,6 @@
 import React from 'react';
 
-function CharacterStats({ stats, inventory }) {
+function CharacterStats({ stats, inventory, characterName }) {
   const getHealthColor = (health) => {
     if (health > 70) return '#4ade80';
     if (health > 30) return '#fbbf24';
@@ -13,69 +13,60 @@ function CharacterStats({ stats, inventory }) {
     return '#818cf8';
   };
 
+  const maxHealth = stats.maxHealth || 100;
+  const maxMana = stats.maxMana || 50;
+  const healthPct = Math.min(100, Math.max(0, (stats.health / maxHealth) * 100));
+  const manaPct = Math.min(100, Math.max(0, (stats.mana / maxMana) * 100));
+  const level = stats.level || 1;
+  const xpPct = Math.min(100, Math.max(0, ((stats.experience || 0) / (level * 100)) * 100));
+
   return (
     <div className="character-stats">
-      <h3>Character Stats</h3>
-      
-      {/* Level and Experience */}
-      {stats.level && (
-        <div className="level-container">
-          <div className="level-badge">
-            ⭐ Level {stats.level}
-          </div>
-          <div className="xp-bar">
-            <div className="xp-label">XP: {stats.experience || 0}/{stats.level * 100}</div>
-            <div className="xp-progress">
-              <div 
-                className="xp-fill" 
-                style={{ 
-                  width: `${((stats.experience || 0) / (stats.level * 100)) * 100}%`
-                }}
-              />
-            </div>
+      <h3>{characterName || 'Adventurer'}</h3>
+
+      <div className="level-container">
+        <div className="level-badge">
+          ⭐ Level {level}
+        </div>
+        <div className="xp-bar">
+          <div className="xp-label">XP: {stats.experience || 0}/{level * 100}</div>
+          <div className="xp-progress">
+            <div
+              className="xp-fill"
+              style={{ width: `${xpPct}%` }}
+            />
           </div>
         </div>
-      )}
-      
+      </div>
+
       <div className="stats-grid">
-        {(() => {
-          const maxHealth = stats.maxHealth || 100;
-          const maxMana = stats.maxMana || 50;
-          const healthPct = Math.min(100, Math.max(0, (stats.health / maxHealth) * 100));
-          const manaPct = Math.min(100, Math.max(0, (stats.mana / maxMana) * 100));
+        <div className="stat-item health">
+          <div className="stat-label">❤️ Health</div>
+          <div className="stat-bar">
+            <div
+              className="stat-fill"
+              style={{
+                width: `${healthPct}%`,
+                backgroundColor: getHealthColor(healthPct)
+              }}
+            ></div>
+          </div>
+          <div className="stat-value">{stats.health}/{maxHealth}</div>
+        </div>
 
-          return (
-            <>
-              <div className="stat-item health">
-                <div className="stat-label">❤️ Health</div>
-                <div className="stat-bar">
-                  <div 
-                    className="stat-fill" 
-                    style={{ 
-                      width: `${healthPct}%`,
-                      backgroundColor: getHealthColor(healthPct)
-                    }}
-                  ></div>
-                </div>
-                <div className="stat-value">{stats.health}/{maxHealth}</div>
-              </div>
-
-              <div className="stat-item mana">
-                <div className="stat-label">✨ Mana</div>
-                <div className="stat-bar">
-                  <div 
-                    className="stat-fill" 
-                    style={{ 
-                      width: `${manaPct}%`,
-                      backgroundColor: getManaColor(manaPct)
-                    }}
-                  ></div>
-                </div>
-                <div className="stat-value">{stats.mana}/{maxMana}</div>
-              </div>
-            </>
-          );
-        })()}
+        <div className="stat-item mana">
+          <div className="stat-label">✨ Mana</div>
+          <div className="stat-bar">
+            <div
+              className="stat-fill"
+              style={{
+                width: `${manaPct}%`,
+                backgroundColor: getManaColor(manaPct)
+              }}
+            ></div>
+          </div>
+          <div className="stat-value">{stats.mana}/{maxMana}</div>
+        </div>
 
         <div className="stat-item">
           <div className="stat-label">💪 Strength</div>

@@ -47,7 +47,8 @@ function ChoiceButtons({ choices, onChoice, disabled }) {
               placeholder="Describe your action..."
               value={customAction}
               onChange={(e) => setCustomAction(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && handleCustomAction()}
+              onKeyDown={(e) => e.key === 'Enter' && handleCustomAction()}
+              maxLength={500}
               disabled={disabled}
               autoFocus
             />

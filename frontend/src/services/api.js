@@ -1,9 +1,10 @@
 import axios from 'axios';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3001').replace(/\/+$/, '');
 
 const api = axios.create({
   baseURL: `${API_URL}/api`,
+  timeout: 60000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -12,7 +13,7 @@ const api = axios.create({
 export const gameAPI = {
   // Wake up backend service by calling the health endpoint
   checkHealth: async () => {
-    const response = await axios.get(`${API_URL}/health`);
+    const response = await axios.get(`${API_URL}/health`, { timeout: 60000 });
     return response.data;
   },
 

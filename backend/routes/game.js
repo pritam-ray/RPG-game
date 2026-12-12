@@ -3,20 +3,90 @@ import { generateStory } from "../services/openai.js";
 
 const router = express.Router();
 
-// In-memory game sessions (in production, use Redis or database)
-const gameSessions = new Map();
+const THEMES = [
+  {
+    id: "medieval-fantasy",
+    name: "Medieval Fantasy",
+    description: "Embark on a classic fantasy adventure with knights, dragons, magic, and ancient kingdoms.",
+    icon: "⚔️",
+  },
+  {
+    id: "sci-fi-space",
+    name: "Sci-Fi Space Opera",
+    description: "Explore the cosmos in a futuristic universe filled with alien civilizations and advanced technology.",
+    icon: "🚀",
+  },
+  {
+    id: "horror-gothic",
+    name: "Gothic Horror",
+    description: "Survive a dark gothic world of supernatural creatures, cursed lands, and terrifying encounters.",
+    icon: "🦇",
+  },
+  {
+    id: "cyberpunk",
+    name: "Cyberpunk Dystopia",
+    description: "Navigate a neon-lit cyberpunk world of megacorporations, hackers, and cybernetic enhancements.",
+    icon: "🤖",
+  },
+  {
+    id: "post-apocalyptic",
+    name: "Post-Apocalyptic",
+    description: "Survive in a wasteland filled with mutants, scavengers, and the remnants of civilization.",
+    icon: "☢️",
+  },
+  {
+    id: "steampunk",
+    name: "Steampunk Victorian",
+    description: "Adventure through a Victorian era powered by steam technology, airships, and brilliant inventors.",
+    icon: "⚙️",
+  },
+];
 
-// Session cleanup to prevent memory leak
-const SESSION_TIMEOUT = 24 * 60 * 60 * 1000; // 24 hours
+const VALID_THEME_IDS = new Set(THEMES.map((t) => t.id));
+const ALLOWED_STAT_DELTAS = new Set([
+  "health",
+  "mana",
+  "strength",
+  "intelligence",
+  "charisma",
+  "experience",
+]);
+
+// In-memory game sessions (for horizontal scale/persistence across restarts, use Redis or a DB)
+const gameSessions = new Map();
+const inFlightSessions = new Set();
+
+const SESSION_TIMEOUT = 24 * 60 * 60 * 1000; // 24 hours of inactivity
+const MAX_SESSIONS = 1000;
+const MAX_ACTION_LENGTH = 500;
+const MAX_NAME_LENGTH = 25;
+
 setInterval(() => {
   const now = Date.now();
   for (const [sessionId, gameState] of gameSessions.entries()) {
-    if (now - gameState.createdAt > SESSION_TIMEOUT) {
+    const lastActive = gameState.lastActivityAt || gameState.createdAt;
+    if (now - lastActive > SESSION_TIMEOUT) {
       gameSessions.delete(sessionId);
       console.log(`Cleaned up expired session: ${sessionId}`);
     }
   }
-}, 60 * 60 * 1000); // Check every hour
+}, 60 * 60 * 1000).unref();
+
+function evictOldestSessionIfNeeded() {
+  if (gameSessions.size < MAX_SESSIONS) return;
+  let oldestId = null;
+  let oldestTime = Infinity;
+  for (const [id, state] of gameSessions.entries()) {
+    const ts = state.lastActivityAt || state.createdAt;
+    if (ts < oldestTime) {
+      oldestTime = ts;
+      oldestId = id;
+    }
+  }
+  if (oldestId) {
+    gameSessions.delete(oldestId);
+  }
+}
 
 /**
  * Start a new game
@@ -24,20 +94,27 @@ setInterval(() => {
  */
 router.post("/start", async (req, res) => {
   try {
-    const { theme, characterName } = req.body;
+    const { theme, characterName } = req.body || {};
 
-    if (!theme) {
-      return res.status(400).json({ error: "Theme is required" });
+    if (!theme || typeof theme !== "string" || !VALID_THEME_IDS.has(theme)) {
+      return res.status(400).json({ error: "A valid theme is required" });
     }
 
-    // Initialize game state with progression tracking
+    const safeName =
+      typeof characterName === "string" && characterName.trim()
+        ? characterName.trim().slice(0, MAX_NAME_LENGTH)
+        : "Adventurer";
+
+    evictOldestSessionIfNeeded();
+
     const sessionId = generateSessionId();
+    const now = Date.now();
     const gameState = {
       sessionId,
-      previousResponseId: null, // Will be set after first response
+      lastResponseId: null,
       theme,
-      characterName: characterName || "Adventurer",
-      turnCount: 0, // Track total choices made
+      characterName: safeName,
+      turnCount: 0,
       characterStats: {
         health: 100,
         maxHealth: 100,
@@ -46,93 +123,54 @@ router.post("/start", async (req, res) => {
         strength: 10,
         intelligence: 10,
         charisma: 10,
-        level: 1, // Character level
-        experience: 0, // XP for progression
+        level: 1,
+        experience: 0,
       },
-      achievements: [], // Track major accomplishments
-      majorChoices: [], // Track pivotal story decisions
-      relationships: {}, // Track NPCs and faction relationships
-      storyArc: "beginning", // beginning, rising, climax, resolution, ending
+      achievements: [],
+      majorChoices: [],
+      relationships: {},
+      storyArc: "beginning",
       inventory: [],
       storyHistory: [],
-      createdAt: Date.now(), // For session cleanup
+      isGameOver: false,
+      gameOverReason: null,
+      createdAt: now,
+      lastActivityAt: now,
     };
 
-    // Generate opening story
-    const storyResponse = await generateStory(gameState, null);
+    const storyResponse = await generateStory(gameState, null, 0);
+    const { newAchievements } = applyStoryEffects(gameState, storyResponse);
 
-    // Store the response ID for future chaining
-    gameState.previousResponseId = storyResponse.responseId;
-
-    // Apply any stat changes from opening (do this first to check game over)
-    if (storyResponse.statChanges) {
-      applyStatChanges(gameState.characterStats, storyResponse.statChanges);
-    }
-
-    // Check for game over condition
-    const isGameOver = storyResponse.isGameOver || gameState.characterStats.health <= 0;
-    if (isGameOver) {
-      gameState.isGameOver = true;
-      gameState.gameOverReason = storyResponse.gameOverReason || "Your journey has ended";
-    }
-
-    // Update game state with first story entry
+    gameState.lastResponseId = storyResponse.responseId;
     gameState.storyHistory.push({
       narration: storyResponse.narration,
-      choices: isGameOver ? [] : storyResponse.choices,
+      choices: gameState.isGameOver ? [] : storyResponse.choices,
       playerAction: null,
       timestamp: new Date(),
     });
 
-    // Track achievements and major choices
-    if (storyResponse.achievements) {
-      gameState.achievements.push(...storyResponse.achievements);
-    }
-    if (storyResponse.majorChoice) {
-      gameState.majorChoices.push(storyResponse.majorChoice);
-    }
-    if (storyResponse.relationships) {
-      Object.assign(gameState.relationships, storyResponse.relationships);
-    }
-    if (storyResponse.storyArc) {
-      gameState.storyArc = storyResponse.storyArc;
-    }
-
-    // Add any items found
-    if (storyResponse.itemsFound && storyResponse.itemsFound.length > 0) {
-      gameState.inventory.push(...storyResponse.itemsFound);
-    }
-
-    // Remove any items used (in case opening story uses items)
-    if (storyResponse.itemsUsed && storyResponse.itemsUsed.length > 0) {
-      storyResponse.itemsUsed.forEach(usedItem => {
-        const index = gameState.inventory.indexOf(usedItem);
-        if (index > -1) {
-          gameState.inventory.splice(index, 1);
-        }
-      });
-    }
-
-    // Save session
     gameSessions.set(sessionId, gameState);
 
     res.json({
       sessionId,
-      responseId: gameState.previousResponseId,
+      characterName: gameState.characterName,
+      responseId: gameState.lastResponseId,
       narration: storyResponse.narration,
-      choices: isGameOver ? [] : storyResponse.choices,
+      choices: gameState.isGameOver ? [] : storyResponse.choices,
       characterStats: gameState.characterStats,
       inventory: gameState.inventory,
       turnCount: gameState.turnCount,
-      achievements: gameState.achievements,
+      achievements: newAchievements,
       storyArc: gameState.storyArc,
       isGameEnding: gameState.turnCount >= 450,
-      isGameOver: isGameOver,
-      gameOverReason: gameState.gameOverReason || null,
+      isGameOver: gameState.isGameOver,
+      gameOverReason: gameState.gameOverReason,
+      provider: storyResponse.provider || "mock",
+      model: storyResponse.model || "mock",
     });
   } catch (error) {
     console.error("Error starting game:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error.message || "Failed to start game" });
   }
 });
 
@@ -141,141 +179,76 @@ router.post("/start", async (req, res) => {
  * POST /api/game/action
  */
 router.post("/action", async (req, res) => {
+  const { sessionId, action } = req.body || {};
+
+  if (!sessionId || typeof sessionId !== "string") {
+    return res.status(400).json({ error: "Session ID is required" });
+  }
+  if (!action || typeof action !== "string" || !action.trim()) {
+    return res.status(400).json({ error: "Action is required" });
+  }
+
+  const gameState = gameSessions.get(sessionId);
+  if (!gameState) {
+    return res.status(404).json({ error: "Game session not found" });
+  }
+  if (gameState.isGameOver) {
+    return res.status(400).json({ error: "Game is already over. Start a new adventure." });
+  }
+  if (inFlightSessions.has(sessionId)) {
+    return res.status(409).json({ error: "Previous turn is still being generated. Please wait." });
+  }
+
+  const cleanAction = action.trim().slice(0, MAX_ACTION_LENGTH);
+  inFlightSessions.add(sessionId);
+
   try {
-    const { sessionId, action } = req.body;
+    const nextTurn = gameState.turnCount + 1;
+    const storyResponse = await generateStory(gameState, cleanAction, nextTurn);
 
-    if (!sessionId || !action) {
-      return res.status(400).json({ error: "Session ID and action are required" });
-    }
+    // Commit turn state only after AI generation succeeds
+    gameState.turnCount = nextTurn;
+    gameState.lastActivityAt = Date.now();
+    gameState.lastResponseId = storyResponse.responseId;
 
-    const gameState = gameSessions.get(sessionId);
-    if (!gameState) {
-      return res.status(404).json({ error: "Game session not found" });
-    }
+    const { newAchievements } = applyStoryEffects(gameState, storyResponse);
 
-    // Increment turn counter
-    gameState.turnCount++;
-
-    // Generate next part of story
-    const storyResponse = await generateStory(gameState, action);
-
-    // Store the new response ID for future chaining
-    gameState.previousResponseId = storyResponse.responseId;
-
-    // Apply stat changes first (before checking for game over)
-    if (storyResponse.statChanges) {
-      applyStatChanges(gameState.characterStats, storyResponse.statChanges);
-    }
-
-    // Check for game over condition (e.g. if health is now <= 0)
-    const isGameOver = storyResponse.isGameOver || gameState.characterStats.health <= 0;
-    if (isGameOver) {
-      gameState.isGameOver = true;
-      gameState.gameOverReason = storyResponse.gameOverReason || "Your journey has ended";
-    }
-
-    // Update the last entry with the player's action
     if (gameState.storyHistory.length > 0) {
-      gameState.storyHistory[gameState.storyHistory.length - 1].playerAction = action;
+      gameState.storyHistory[gameState.storyHistory.length - 1].playerAction = cleanAction;
     }
 
-    // Add new story entry
     gameState.storyHistory.push({
       narration: storyResponse.narration,
-      choices: isGameOver ? [] : storyResponse.choices,
+      choices: gameState.isGameOver ? [] : storyResponse.choices,
       playerAction: null,
       timestamp: new Date(),
     });
 
-    // Track achievements and major choices
-    const turnAchievements = [];
-    if (storyResponse.achievements) {
-      turnAchievements.push(...storyResponse.achievements);
-    }
-
-    if (storyResponse.majorChoice) {
-      gameState.majorChoices.push(storyResponse.majorChoice);
-    }
-    if (storyResponse.relationships) {
-      Object.assign(gameState.relationships, storyResponse.relationships);
-    }
-    if (storyResponse.storyArc) {
-      gameState.storyArc = storyResponse.storyArc;
-    }
-
-    // Level up system
-    let leveledUp = false;
-    while (gameState.characterStats.experience >= gameState.characterStats.level * 100) {
-      const xpNeeded = gameState.characterStats.level * 100;
-      gameState.characterStats.level++;
-      gameState.characterStats.experience -= xpNeeded;
-      leveledUp = true;
-    }
-
-    if (leveledUp) {
-      const prevMaxHealth = gameState.characterStats.maxHealth || 100;
-      const prevMaxMana = gameState.characterStats.maxMana || 50;
-
-      gameState.characterStats.maxHealth = 100 + (gameState.characterStats.level - 1) * 20;
-      gameState.characterStats.maxMana = 50 + (gameState.characterStats.level - 1) * 15;
-
-      // Boost stats by the increase in max capacity on level up
-      gameState.characterStats.health += (gameState.characterStats.maxHealth - prevMaxHealth);
-      gameState.characterStats.mana += (gameState.characterStats.maxMana - prevMaxMana);
-
-      // Ensure they don't exceed max stats
-      gameState.characterStats.health = Math.min(gameState.characterStats.health, gameState.characterStats.maxHealth);
-      gameState.characterStats.mana = Math.min(gameState.characterStats.mana, gameState.characterStats.maxMana);
-
-      const levelUpAchievement = `Reached Level ${gameState.characterStats.level}`;
-      if (!gameState.achievements.includes(levelUpAchievement)) {
-        turnAchievements.push(levelUpAchievement);
-      }
-    }
-
-    if (turnAchievements.length > 0) {
-      gameState.achievements.push(...turnAchievements);
-    }
-
-    // Add any items found
-    if (storyResponse.itemsFound && storyResponse.itemsFound.length > 0) {
-      gameState.inventory.push(...storyResponse.itemsFound);
-    }
-
-    // Remove any items used
-    if (storyResponse.itemsUsed && storyResponse.itemsUsed.length > 0) {
-      storyResponse.itemsUsed.forEach(usedItem => {
-        const index = gameState.inventory.indexOf(usedItem);
-        if (index > -1) {
-          gameState.inventory.splice(index, 1);
-        }
-      });
-    }
-
-    // Save updated session
-    gameSessions.set(sessionId, gameState);
-
     res.json({
-      responseId: gameState.previousResponseId,
+      responseId: gameState.lastResponseId,
       narration: storyResponse.narration,
-      choices: isGameOver ? [] : storyResponse.choices, // No choices if game over
+      choices: gameState.isGameOver ? [] : storyResponse.choices,
       characterStats: gameState.characterStats,
       inventory: gameState.inventory,
       statChanges: storyResponse.statChanges,
       itemsFound: storyResponse.itemsFound,
       itemsUsed: storyResponse.itemsUsed,
       turnCount: gameState.turnCount,
-      achievements: storyResponse.achievements || [],
-      newAchievements: storyResponse.achievements || [],
+      achievements: newAchievements,
+      newAchievements,
       storyArc: gameState.storyArc,
       isGameEnding: gameState.turnCount >= 450,
       majorChoice: storyResponse.majorChoice,
-      isGameOver: isGameOver,
-      gameOverReason: gameState.gameOverReason || null,
+      isGameOver: gameState.isGameOver,
+      gameOverReason: gameState.gameOverReason,
+      provider: storyResponse.provider || "mock",
+      model: storyResponse.model || "mock",
     });
   } catch (error) {
     console.error("Error processing action:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: error.message || "Failed to process action" });
+  } finally {
+    inFlightSessions.delete(sessionId);
   }
 });
 
@@ -290,6 +263,8 @@ router.get("/state/:sessionId", (req, res) => {
   if (!gameState) {
     return res.status(404).json({ error: "Game session not found" });
   }
+
+  gameState.lastActivityAt = Date.now();
 
   res.json({
     theme: gameState.theme,
@@ -313,74 +288,133 @@ router.get("/state/:sessionId", (req, res) => {
  * GET /api/game/themes
  */
 router.get("/themes", (req, res) => {
-  const themes = [
-    {
-      id: "medieval-fantasy",
-      name: "Medieval Fantasy",
-      description: "Embark on a classic fantasy adventure with knights, dragons, magic, and ancient kingdoms.",
-      icon: "⚔️",
-    },
-    {
-      id: "sci-fi-space",
-      name: "Sci-Fi Space Opera",
-      description: "Explore the cosmos in a futuristic universe filled with alien civilizations and advanced technology.",
-      icon: "🚀",
-    },
-    {
-      id: "horror-gothic",
-      name: "Gothic Horror",
-      description: "Survive a dark gothic world of supernatural creatures, cursed lands, and terrifying encounters.",
-      icon: "🦇",
-    },
-    {
-      id: "cyberpunk",
-      name: "Cyberpunk Dystopia",
-      description: "Navigate a neon-lit cyberpunk world of megacorporations, hackers, and cybernetic enhancements.",
-      icon: "🤖",
-    },
-    {
-      id: "post-apocalyptic",
-      name: "Post-Apocalyptic",
-      description: "Survive in a wasteland filled with mutants, scavengers, and the remnants of civilization.",
-      icon: "☢️",
-    },
-    {
-      id: "steampunk",
-      name: "Steampunk Victorian",
-      description: "Adventure through a Victorian era powered by steam technology, airships, and brilliant inventors.",
-      icon: "⚙️",
-    },
-  ];
-
-  res.json(themes);
+  res.json(THEMES);
 });
 
-// Helper functions
 function generateSessionId() {
-  return `game_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  return `game_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+}
+
+function applyStoryEffects(gameState, storyResponse) {
+  if (storyResponse.statChanges) {
+    applyStatChanges(gameState.characterStats, storyResponse.statChanges);
+  }
+
+  const levelUpAchievements = processLevelUps(gameState);
+
+  const isGameOver = Boolean(storyResponse.isGameOver) || gameState.characterStats.health <= 0;
+  if (isGameOver) {
+    gameState.isGameOver = true;
+    gameState.gameOverReason =
+      storyResponse.gameOverReason ||
+      (gameState.characterStats.health <= 0
+        ? "You succumbed to your wounds"
+        : "Your journey has ended");
+  }
+
+  if (storyResponse.majorChoice) {
+    gameState.majorChoices.push(storyResponse.majorChoice);
+  }
+  if (storyResponse.relationships && typeof storyResponse.relationships === "object") {
+    Object.assign(gameState.relationships, storyResponse.relationships);
+  }
+  if (storyResponse.storyArc) {
+    gameState.storyArc = storyResponse.storyArc;
+  }
+
+  const candidates = [
+    ...(Array.isArray(storyResponse.achievements) ? storyResponse.achievements : []),
+    ...levelUpAchievements,
+  ];
+  const newAchievements = [];
+  for (const achievement of candidates) {
+    if (
+      typeof achievement === "string" &&
+      achievement.trim() &&
+      !gameState.achievements.includes(achievement)
+    ) {
+      gameState.achievements.push(achievement);
+      newAchievements.push(achievement);
+    }
+  }
+
+  if (Array.isArray(storyResponse.itemsFound) && storyResponse.itemsFound.length > 0) {
+    gameState.inventory.push(...storyResponse.itemsFound);
+  }
+
+  if (Array.isArray(storyResponse.itemsUsed) && storyResponse.itemsUsed.length > 0) {
+    for (const usedItem of storyResponse.itemsUsed) {
+      let index = gameState.inventory.indexOf(usedItem);
+      if (index === -1 && typeof usedItem === "string") {
+        const lower = usedItem.toLowerCase();
+        index = gameState.inventory.findIndex((item) => item.toLowerCase() === lower);
+      }
+      if (index > -1) {
+        gameState.inventory.splice(index, 1);
+      }
+    }
+  }
+
+  return { newAchievements };
+}
+
+function processLevelUps(gameState) {
+  const unlocked = [];
+  let leveledUp = false;
+
+  while (gameState.characterStats.experience >= gameState.characterStats.level * 100) {
+    const xpNeeded = gameState.characterStats.level * 100;
+    gameState.characterStats.level += 1;
+    gameState.characterStats.experience -= xpNeeded;
+    leveledUp = true;
+
+    const levelUpAchievement = `Reached Level ${gameState.characterStats.level}`;
+    if (!gameState.achievements.includes(levelUpAchievement)) {
+      unlocked.push(levelUpAchievement);
+    }
+  }
+
+  if (leveledUp) {
+    const prevMaxHealth = gameState.characterStats.maxHealth || 100;
+    const prevMaxMana = gameState.characterStats.maxMana || 50;
+
+    gameState.characterStats.maxHealth = 100 + (gameState.characterStats.level - 1) * 20;
+    gameState.characterStats.maxMana = 50 + (gameState.characterStats.level - 1) * 15;
+
+    gameState.characterStats.health = Math.min(
+      gameState.characterStats.health + (gameState.characterStats.maxHealth - prevMaxHealth),
+      gameState.characterStats.maxHealth
+    );
+    gameState.characterStats.mana = Math.min(
+      gameState.characterStats.mana + (gameState.characterStats.maxMana - prevMaxMana),
+      gameState.characterStats.maxMana
+    );
+  }
+
+  return unlocked;
 }
 
 function applyStatChanges(currentStats, changes) {
-  // Ensure maxHealth and maxMana are initialized
   if (!currentStats.maxHealth) {
     currentStats.maxHealth = 100 + ((currentStats.level || 1) - 1) * 20;
   }
   if (!currentStats.maxMana) {
     currentStats.maxMana = 50 + ((currentStats.level || 1) - 1) * 15;
   }
-  
-  Object.keys(changes).forEach((stat) => {
-    if (currentStats.hasOwnProperty(stat)) {
-      currentStats[stat] = Math.max(0, currentStats[stat] + changes[stat]);
-      
-      // Apply dynamic caps
-      if (stat === "health") currentStats[stat] = Math.min(currentStats[stat], currentStats.maxHealth);
-      if (stat === "mana") currentStats[stat] = Math.min(currentStats[stat], currentStats.maxMana);
-      if (stat === "strength") currentStats[stat] = Math.min(currentStats[stat], 50);
-      if (stat === "intelligence") currentStats[stat] = Math.min(currentStats[stat], 50);
-      if (stat === "charisma") currentStats[stat] = Math.min(currentStats[stat], 50);
-    }
-  });
+
+  for (const stat of Object.keys(changes)) {
+    if (!ALLOWED_STAT_DELTAS.has(stat)) continue;
+    const delta = Number(changes[stat]);
+    if (!Number.isFinite(delta)) continue;
+
+    currentStats[stat] = Math.max(0, currentStats[stat] + Math.trunc(delta));
+
+    if (stat === "health") currentStats[stat] = Math.min(currentStats[stat], currentStats.maxHealth);
+    if (stat === "mana") currentStats[stat] = Math.min(currentStats[stat], currentStats.maxMana);
+    if (stat === "strength") currentStats[stat] = Math.min(currentStats[stat], 50);
+    if (stat === "intelligence") currentStats[stat] = Math.min(currentStats[stat], 50);
+    if (stat === "charisma") currentStats[stat] = Math.min(currentStats[stat], 50);
+  }
 }
 
 export default router;

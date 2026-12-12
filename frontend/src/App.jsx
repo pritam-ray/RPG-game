@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import ThemeSelector from './components/ThemeSelector';
 import CharacterStats from './components/CharacterStats';
 import StoryDisplay from './components/StoryDisplay';
@@ -10,6 +10,7 @@ import './styles/App.css';
 function App() {
   const [gameState, setGameState] = useState('theme-selection'); // theme-selection, playing
   const [themes, setThemes] = useState([]);
+  const [themesLoading, setThemesLoading] = useState(true);
   const [selectedTheme, setSelectedTheme] = useState(null);
   const [sessionId, setSessionId] = useState(null);
   const [characterName, setCharacterName] = useState('');
@@ -32,52 +33,74 @@ function App() {
   const [savedSessionId, setSavedSessionId] = useState(null);
   const [lastAction, setLastAction] = useState(null);
 
-  // Load themes and wake up backend on mount
+  const timersRef = useRef({ achievements: null, stats: null, items: null });
+
+  const clearNotificationTimers = () => {
+    Object.keys(timersRef.current).forEach((key) => {
+      if (timersRef.current[key]) {
+        clearTimeout(timersRef.current[key]);
+        timersRef.current[key] = null;
+      }
+    });
+  };
+
   useEffect(() => {
-    // Fire wake up request to sleeping Render service
     gameAPI.checkHealth().catch((err) => {
       console.warn('Backend wake-up call initiated/pending:', err.message);
     });
 
     loadThemes();
     loadSavedSession();
+
+    return () => clearNotificationTimers();
   }, []);
 
   const loadSavedSession = async () => {
     try {
       const savedSession = localStorage.getItem('dungeonMasterSession');
-      if (savedSession) {
-        const session = JSON.parse(savedSession);
-        console.log('Found saved session in localStorage:', session.sessionId);
-        
-        // Verify session is active on server
-        try {
-          const state = await gameAPI.getGameState(session.sessionId);
-          if (state) {
-            setSavedSessionId(session.sessionId);
-            console.log('Saved session is active and verified.');
-          }
-        } catch (err) {
-          console.warn('Saved session expired or invalid on server. Clearing from storage.');
+      if (!savedSession) return;
+
+      const session = JSON.parse(savedSession);
+      if (!session?.sessionId) {
+        localStorage.removeItem('dungeonMasterSession');
+        return;
+      }
+
+      try {
+        const state = await gameAPI.getGameState(session.sessionId);
+        if (state) {
+          setSavedSessionId(session.sessionId);
+        }
+      } catch (err) {
+        if (err.response?.status === 404) {
+          console.warn('Saved session expired on server. Clearing from storage.');
           localStorage.removeItem('dungeonMasterSession');
+        } else {
+          console.warn('Could not verify saved session yet:', err.message);
         }
       }
     } catch (err) {
-      console.error('Failed to load saved session:', err);
+      console.error('Failed to parse saved session:', err);
+      localStorage.removeItem('dungeonMasterSession');
     }
   };
 
   const handleResumeSession = async () => {
-    if (!savedSessionId) return;
+    if (!savedSessionId || loading) return;
     try {
       setLoading(true);
       setError(null);
+      clearNotificationTimers();
+      setStatChanges(null);
+      setItemChanges(null);
+      setNewAchievements([]);
+      setLastAction(null);
 
       const state = await gameAPI.getGameState(savedSessionId);
 
       setSessionId(savedSessionId);
       setSelectedTheme(state.theme);
-      setCharacterName(state.characterName);
+      setCharacterName(state.characterName || 'Adventurer');
       setCharacterStats(state.characterStats);
       setInventory(state.inventory || []);
       setTurnCount(state.turnCount || 0);
@@ -90,45 +113,62 @@ function App() {
 
       if (state.storyHistory && state.storyHistory.length > 0) {
         const lastEntry = state.storyHistory[state.storyHistory.length - 1];
-        setCurrentNarration(lastEntry.narration);
+        setCurrentNarration(lastEntry.narration || '');
         setCurrentChoices(lastEntry.choices || []);
       }
 
       setGameState('playing');
       setLoading(false);
     } catch (err) {
-      setError('Failed to resume game. Starting a new adventure.');
-      localStorage.removeItem('dungeonMasterSession');
-      setSavedSessionId(null);
+      if (err.response?.status === 404) {
+        localStorage.removeItem('dungeonMasterSession');
+        setSavedSessionId(null);
+        setError('Saved session expired on server. Please start a new adventure.');
+      } else {
+        setError(err.response?.data?.error || 'Failed to resume game. Please try again.');
+      }
       setLoading(false);
       console.error(err);
     }
   };
 
-  const loadThemes = async () => {
-    try {
-      setLoading(true);
-      const themesData = await gameAPI.getThemes();
-      setThemes(themesData);
-      setLoading(false);
-    } catch (err) {
-      setError('Failed to load themes. Please refresh the page.');
-      setLoading(false);
+  const loadThemes = async (retries = 2) => {
+    setThemesLoading(true);
+    setError(null);
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const themesData = await gameAPI.getThemes();
+        setThemes(Array.isArray(themesData) ? themesData : []);
+        setThemesLoading(false);
+        return;
+      } catch (err) {
+        const status = err.response?.status;
+        const isTransient = !status || status >= 500;
+        if (attempt < retries && isTransient) {
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+          continue;
+        }
+        setError('Failed to reach the backend server. Please wait a moment and retry.');
+        setThemesLoading(false);
+      }
     }
   };
 
   const handleSelectTheme = async (themeId) => {
+    if (loading) return;
     try {
       setLoading(true);
       setError(null);
       setSelectedTheme(themeId);
+      clearNotificationTimers();
 
       const finalName = characterName.trim() || 'Adventurer';
       const response = await gameAPI.startGame(themeId, finalName);
 
       setSessionId(response.sessionId);
-      setCurrentNarration(response.narration);
-      setCurrentChoices(response.choices);
+      setCharacterName(response.characterName || finalName);
+      setCurrentNarration(response.narration || '');
+      setCurrentChoices(response.choices || []);
       setCharacterStats(response.characterStats);
       setInventory(response.inventory || []);
       setTurnCount(response.turnCount || 0);
@@ -138,12 +178,11 @@ function App() {
       setIsGameOver(response.isGameOver || false);
       setGameOverReason(response.gameOverReason || null);
       setStoryHistory([{
-        narration: response.narration,
-        choices: response.choices,
+        narration: response.narration || '',
+        choices: response.choices || [],
         playerAction: null,
       }]);
 
-      // Save session to localStorage
       localStorage.setItem('dungeonMasterSession', JSON.stringify({
         sessionId: response.sessionId,
         responseId: response.responseId,
@@ -153,37 +192,38 @@ function App() {
       setGameState('playing');
       setLoading(false);
     } catch (err) {
-      setError('Failed to start game. Please try again.');
+      setError(err.response?.data?.error || 'Failed to start game. Please try again.');
       setLoading(false);
       console.error(err);
     }
   };
 
   const handleChoice = async (choice) => {
+    if (loading || isGameOver) return;
     try {
       setLoading(true);
       setError(null);
+      clearNotificationTimers();
       setStatChanges(null);
       setItemChanges(null);
       setLastAction(choice);
 
       const response = await gameAPI.sendAction(sessionId, choice);
 
-      // Update story history with player's action
-      const updatedHistory = [...storyHistory];
-      if (updatedHistory.length > 0) {
-        updatedHistory[updatedHistory.length - 1].playerAction = choice;
-      }
-
-      // Add new story entry
-      updatedHistory.push({
-        narration: response.narration,
-        choices: response.choices,
-        playerAction: null,
+      setStoryHistory((prev) => {
+        const updated = prev.map((entry, idx) =>
+          idx === prev.length - 1 ? { ...entry, playerAction: choice } : entry
+        );
+        updated.push({
+          narration: response.narration || '',
+          choices: response.choices || [],
+          playerAction: null,
+        });
+        return updated;
       });
 
-      setCurrentNarration(response.narration);
-      setCurrentChoices(response.choices);
+      setCurrentNarration(response.narration || '');
+      setCurrentChoices(response.choices || []);
       setCharacterStats(response.characterStats);
       setInventory(response.inventory || []);
       setTurnCount(response.turnCount || 0);
@@ -191,9 +231,7 @@ function App() {
       setIsGameEnding(response.isGameEnding || false);
       setIsGameOver(response.isGameOver || false);
       setGameOverReason(response.gameOverReason || null);
-      setStoryHistory(updatedHistory);
 
-      // Update session in localStorage with new responseId
       const savedSession = localStorage.getItem('dungeonMasterSession');
       if (savedSession) {
         const session = JSON.parse(savedSession);
@@ -202,43 +240,38 @@ function App() {
         localStorage.setItem('dungeonMasterSession', JSON.stringify(session));
       }
 
-      // Update achievements
       if (response.achievements && response.achievements.length > 0) {
-        setAchievements(prev => [...prev, ...response.achievements]);
+        setAchievements((prev) => Array.from(new Set([...prev, ...response.achievements])));
       }
 
-      // Show new achievements notification
       if (response.newAchievements && response.newAchievements.length > 0) {
         setNewAchievements(response.newAchievements);
-        setTimeout(() => setNewAchievements([]), 5000);
+        timersRef.current.achievements = setTimeout(() => setNewAchievements([]), 5000);
       }
 
-      // Show stat changes notification
-      if (response.statChanges) {
+      if (response.statChanges && Object.values(response.statChanges).some((v) => v !== 0)) {
         setStatChanges(response.statChanges);
-        setTimeout(() => setStatChanges(null), 3000);
+        timersRef.current.stats = setTimeout(() => setStatChanges(null), 3000);
       }
 
-      // Show item changes notification
-      const hasItemChanges = 
+      const hasItemChanges =
         (response.itemsFound && response.itemsFound.length > 0) ||
         (response.itemsUsed && response.itemsUsed.length > 0);
-      
+
       if (hasItemChanges) {
         setItemChanges({
           found: response.itemsFound || [],
           used: response.itemsUsed || []
         });
-        setTimeout(() => setItemChanges(null), 4000);
+        timersRef.current.items = setTimeout(() => setItemChanges(null), 4000);
       }
 
       setLastAction(null);
       setLoading(false);
 
-      // Scroll to top to see new narration
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setError('Failed to process action. Please try again.');
+      setError(err.response?.data?.error || 'Failed to process action. Please try again.');
       setLastAction(null);
       setLoading(false);
       console.error(err);
@@ -246,9 +279,9 @@ function App() {
   };
 
   const handleNewGame = () => {
-    // Clear localStorage
+    clearNotificationTimers();
     localStorage.removeItem('dungeonMasterSession');
-    
+
     setGameState('theme-selection');
     setSessionId(null);
     setSelectedTheme(null);
@@ -275,15 +308,22 @@ function App() {
     <div className="app">
       {error && (
         <div className="error-banner">
-          {error}
-          <button onClick={() => setError(null)}>✕</button>
+          <span>{error}</span>
+          {gameState === 'theme-selection' && themes.length === 0 && !themesLoading && (
+            <button className="retry-button" onClick={() => loadThemes()}>
+              Retry
+            </button>
+          )}
+          <button onClick={() => setError(null)} aria-label="Dismiss error">✕</button>
         </div>
       )}
 
       {gameState === 'theme-selection' && (
         <ThemeSelector
           themes={themes}
+          themesLoading={themesLoading}
           onSelectTheme={handleSelectTheme}
+          onRetryThemes={() => loadThemes()}
           loading={loading}
           characterName={characterName}
           setCharacterName={setCharacterName}
@@ -301,7 +341,6 @@ function App() {
             </button>
           </div>
 
-          {/* Progress Bar */}
           <div className="progress-container">
             <div className="progress-info">
               <span>📊 Turn {turnCount}/475 ({Math.floor((turnCount / 475) * 100)}%)</span>
@@ -309,8 +348,8 @@ function App() {
               <span>🏆 {achievements.length} Achievements</span>
             </div>
             <div className="progress-bar">
-              <div 
-                className="progress-fill" 
+              <div
+                className="progress-fill"
                 style={{ width: `${Math.min(100, (turnCount / 475) * 100)}%` }}
               />
             </div>
@@ -321,7 +360,6 @@ function App() {
             )}
           </div>
 
-          {/* New Achievement Notifications */}
           {newAchievements && newAchievements.length > 0 && (
             <div className="achievement-notification">
               🏆 Achievement Unlocked: {newAchievements.join(', ')}
@@ -402,7 +440,11 @@ function App() {
 
             <div className="sidebar">
               {characterStats && (
-                <CharacterStats stats={characterStats} inventory={inventory} />
+                <CharacterStats
+                  stats={characterStats}
+                  inventory={inventory}
+                  characterName={characterName}
+                />
               )}
             </div>
           </div>

@@ -5,9 +5,12 @@ function StoryDisplay({ narration, loading, lastAction }) {
     <div className="story-display">
       {narration && (
         <div className={`narration ${loading ? 'narration-loading' : ''}`}>
-          {narration.split('\n').map((paragraph, index) => (
-            <p key={index}>{paragraph}</p>
-          ))}
+          {narration
+            .split('\n')
+            .filter((paragraph) => paragraph.trim() !== '')
+            .map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
         </div>
       )}
 
