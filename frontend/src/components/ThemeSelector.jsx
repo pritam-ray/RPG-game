@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { BrandDieIcon, QuillIcon, ThemeIcon } from './Icons';
+import { WORLD_ART } from '../assets/worldArt';
 
 const CLASS_OPTIONS = [
   { id: 'adventurer', label: 'Adventurer', hint: 'Balanced' },
@@ -195,13 +196,24 @@ function ThemeSelector({
                 onClick={() => onSelectTheme(theme.id)}
                 disabled={loading}
               >
-                <div className="theme-card-top">
-                  <span className="theme-emblem">
-                    <ThemeIcon themeId={theme.id} />
-                  </span>
-                  <h3>{theme.name}</h3>
+                <div className="theme-art-wrap">
+                  {WORLD_ART[theme.id] && (
+                    <img
+                      src={WORLD_ART[theme.id]}
+                      alt={`${theme.name} landscape`}
+                      className="theme-art"
+                    />
+                  )}
                 </div>
-                <p>{theme.description}</p>
+                <div className="theme-card-body">
+                  <div className="theme-card-top">
+                    <span className="theme-emblem">
+                      <ThemeIcon themeId={theme.id} />
+                    </span>
+                    <h3>{theme.name}</h3>
+                  </div>
+                  <p>{theme.description}</p>
+                </div>
               </button>
             ))}
           </div>

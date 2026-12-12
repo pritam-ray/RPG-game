@@ -239,6 +239,7 @@ button {
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -568,14 +569,13 @@ button {
 .theme-card {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 20px;
+  align-items: stretch;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   color: var(--text);
   text-align: left;
+  overflow: hidden;
   cursor: pointer;
   transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s var(--ease-out);
 }
@@ -586,9 +586,36 @@ button {
   transform: translateY(-2px);
 }
 
+.theme-card:hover:not(:disabled) .theme-art {
+  transform: scale(1.03);
+}
+
 .theme-card:disabled {
   opacity: 0.55;
   cursor: wait;
+}
+
+.theme-art-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.theme-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.35s var(--ease-out);
+}
+
+.theme-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 20px;
 }
 
 .theme-card-top {
@@ -609,11 +636,30 @@ button {
   flex-shrink: 0;
 }
 
-.theme-card[data-theme="sci-fi-space"] .theme-emblem { color: #56ccf2; background: rgba(86, 204, 242, 0.14); }
-.theme-card[data-theme="horror-gothic"] .theme-emblem { color: #e06c75; background: rgba(224, 108, 117, 0.14); }
-.theme-card[data-theme="cyberpunk"] .theme-emblem { color: #22d3ee; background: rgba(34, 211, 238, 0.14); }
-.theme-card[data-theme="post-apocalyptic"] .theme-emblem { color: #e5954a; background: rgba(229, 149, 74, 0.14); }
-.theme-card[data-theme="steampunk"] .theme-emblem { color: #d98a4e; background: rgba(217, 138, 78, 0.14); }
+.theme-card[data-theme="sci-fi-space"] .theme-emblem {
+  color: #56ccf2;
+  background: rgba(86, 204, 242, 0.14);
+}
+
+.theme-card[data-theme="horror-gothic"] .theme-emblem {
+  color: #e06c75;
+  background: rgba(224, 108, 117, 0.14);
+}
+
+.theme-card[data-theme="cyberpunk"] .theme-emblem {
+  color: #22d3ee;
+  background: rgba(34, 211, 238, 0.14);
+}
+
+.theme-card[data-theme="post-apocalyptic"] .theme-emblem {
+  color: #e5954a;
+  background: rgba(229, 149, 74, 0.14);
+}
+
+.theme-card[data-theme="steampunk"] .theme-emblem {
+  color: #d98a4e;
+  background: rgba(217, 138, 78, 0.14);
+}
 
 .theme-card h3 {
   font-size: 1.0625rem;
@@ -823,7 +869,59 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 28px 32px;
+  overflow: hidden;
+}
+
+.scene-visual {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  max-height: 320px;
+  background: var(--bg);
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+
+.scene-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.scene-img-dynamic {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+
+.scene-img-dynamic.is-visible {
+  opacity: 1;
+}
+
+.scene-visual-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 17, 21, 0) 45%, rgba(22, 25, 32, 0.85) 100%);
+  pointer-events: none;
+}
+
+.scene-painting-pill {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 17, 21, 0.82);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.scene-body {
+  padding: 26px 32px 28px;
 }
 
 .narration {
@@ -839,7 +937,7 @@ button {
   text-wrap: pretty;
 }
 
-.narration p + p {
+.narration p+p {
   margin-top: 16px;
 }
 
@@ -1131,7 +1229,7 @@ button {
   padding: 20px;
 }
 
-.sheet-section + .sheet-section {
+.sheet-section+.sheet-section {
   margin-top: 18px;
   padding-top: 18px;
   border-top: 1px solid var(--border);
@@ -1185,7 +1283,7 @@ button {
   font-weight: 600;
 }
 
-.vital-row + .vital-row {
+.vital-row+.vital-row {
   margin-top: 14px;
 }
 
@@ -1330,6 +1428,7 @@ button {
   border-color: rgba(248, 113, 113, 0.35);
   color: #fecaca;
 }
+
 .sheet-empty {
   font-size: 0.875rem;
   color: var(--text-muted);
@@ -1385,8 +1484,12 @@ button {
     align-items: flex-start;
   }
 
-  .scene-panel {
-    padding: 20px 18px;
+  .scene-body {
+    padding: 20px 18px 22px;
+  }
+
+  .scene-visual {
+    aspect-ratio: 16 / 9;
   }
 
   .choice-buttons {
@@ -1403,6 +1506,7 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {

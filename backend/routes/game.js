@@ -147,6 +147,8 @@ router.post("/start", async (req, res) => {
 
     gameState.storyHistory.push({
       narration: story.narration,
+      scenePrompt: story.scenePrompt || null,
+      imageUrl: story.imageUrl || null,
       choices: gameState.isGameOver ? [] : story.choices,
       playerAction: null,
     });
@@ -155,6 +157,8 @@ router.post("/start", async (req, res) => {
     res.json({
       ...serializeSessionState(gameState),
       narration: story.narration,
+      scenePrompt: story.scenePrompt,
+      imageUrl: story.imageUrl,
       choices: gameState.isGameOver ? [] : story.choices,
       achievements: newAchievements,
       provider: story.provider,
@@ -199,12 +203,16 @@ router.post("/action", async (req, res) => {
     }
     gameState.storyHistory.push({
       narration: story.narration,
+      scenePrompt: story.scenePrompt || null,
+      imageUrl: story.imageUrl || null,
       choices: gameState.isGameOver ? [] : story.choices,
       playerAction: null,
     });
 
     res.json({
       narration: story.narration,
+      scenePrompt: story.scenePrompt,
+      imageUrl: story.imageUrl,
       choices: gameState.isGameOver ? [] : story.choices,
       characterStats: gameState.characterStats,
       inventory: gameState.inventory,
@@ -257,6 +265,10 @@ router.post("/restore", (req, res) => {
 
   const history = snapshot.storyHistory.slice(-100).map((entry) => ({
     narration: typeof entry?.narration === "string" ? entry.narration.slice(0, 6000) : "",
+    scenePrompt: typeof entry?.scenePrompt === "string" ? entry.scenePrompt.slice(0, 200) : null,
+    imageUrl: typeof entry?.imageUrl === "string" && entry.imageUrl.startsWith("https://image.pollinations.ai/")
+      ? entry.imageUrl.slice(0, 800)
+      : null,
     choices: Array.isArray(entry?.choices) ? entry.choices.map((c) => String(c).slice(0, 300)).slice(0, 5) : [],
     playerAction: typeof entry?.playerAction === "string" ? entry.playerAction.slice(0, 500) : null,
   })).filter((e) => e.narration);

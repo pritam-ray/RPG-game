@@ -3,6 +3,7 @@ import ThemeSelector from './components/ThemeSelector';
 import CharacterStats from './components/CharacterStats';
 import ChoiceButtons from './components/ChoiceButtons';
 import { BrandDieIcon, ChevronIcon, ThemeIcon, TrophyIcon } from './components/Icons';
+import { WORLD_ART } from './assets/worldArt';
 import { gameAPI } from './services/api';
 import './styles/App.css';
 
@@ -42,6 +43,7 @@ function App() {
   const [error, setError] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [dynamicImgState, setDynamicImgState] = useState({ url: null, loaded: false, failed: false });
   const [notices, setNotices] = useState({ achievements: [], stats: null, items: null, dice: null });
 
   const timersRef = useRef({});
@@ -230,7 +232,13 @@ function App() {
         storyArc: data.storyArc || 'beginning',
         isGameOver: Boolean(data.isGameOver),
         gameOverReason: data.gameOverReason || null,
-        storyHistory: [{ narration: data.narration || '', choices: data.choices || [], playerAction: null }],
+        storyHistory: [{
+          narration: data.narration || '',
+          scenePrompt: data.scenePrompt || null,
+          imageUrl: data.imageUrl || null,
+          choices: data.choices || [],
+          playerAction: null,
+        }],
       };
 
       setCharacterName(nextSession.characterName);
@@ -271,7 +279,13 @@ function App() {
       const history = session.storyHistory.map((entry, idx) =>
         idx === session.storyHistory.length - 1 ? { ...entry, playerAction: choice } : entry
       );
-      history.push({ narration: data.narration || '', choices: data.choices || [], playerAction: null });
+      history.push({
+        narration: data.narration || '',
+        scenePrompt: data.scenePrompt || null,
+        imageUrl: data.imageUrl || null,
+        choices: data.choices || [],
+        playerAction: null,
+      });
 
       const nextSession = {
         ...session,
@@ -334,6 +348,12 @@ function App() {
   const currentEntry = session?.storyHistory?.[session.storyHistory.length - 1];
   const currentNarration = currentEntry?.narration || '';
   const currentChoices = currentEntry?.choices || [];
+  const currentImageUrl = currentEntry?.imageUrl || null;
+  const fallbackWorldArt = WORLD_ART[session?.theme] || WORLD_ART['medieval-fantasy'];
+
+  useEffect(() => {
+    setDynamicImgState({ url: currentImageUrl, loaded: false, failed: false });
+  }, [currentImageUrl]);
   const earlierTurns = session?.storyHistory?.slice(0, -1) || [];
   const sessionMaxTurns = session?.maxTurns || 75;
   const isGameEnding = (session?.turnCount || 0) >= Math.floor(sessionMaxTurns * 0.95);
@@ -460,6 +480,31 @@ function App() {
               )}
 
               <section className="scene-panel" aria-label="Current scene">
+                <figure className="scene-visual">
+                  <img
+                    src={fallbackWorldArt}
+                    alt={`${activeThemeName} backdrop`}
+                    className="scene-img scene-img-base"
+                  />
+                  {currentImageUrl && !dynamicImgState.failed && (
+                    <img
+                      key={currentImageUrl}
+                      src={currentImageUrl}
+                      alt={currentEntry?.scenePrompt || `${activeThemeName} scene`}
+                      className={`scene-img scene-img-dynamic ${dynamicImgState.loaded ? 'is-visible' : ''}`}
+                      onLoad={() => setDynamicImgState({ url: currentImageUrl, loaded: true, failed: false })}
+                      onError={() => setDynamicImgState({ url: currentImageUrl, loaded: false, failed: true })}
+                    />
+                  )}
+                  <div className="scene-visual-scrim" aria-hidden="true" />
+                  {currentImageUrl && !dynamicImgState.loaded && !dynamicImgState.failed && (
+                    <span className="scene-painting-pill" aria-live="polite">
+                      Illustrating scene...
+                    </span>
+                  )}
+                </figure>
+
+                <div className="scene-body">
                 {currentNarration && (
                   <div className={`narration ${loading ? 'narration-loading' : ''}`}>
                     {currentNarration
@@ -519,6 +564,7 @@ function App() {
                     ))}
                   </div>
                 )}
+                </div>
               </section>
 
               {!loading && currentChoices.length > 0 && !session.isGameOver && (

@@ -144,6 +144,7 @@ test("HTTP game flow supports classes, pacing, d20 checks, restore, and rate lim
     assert.equal(startData.maxTurns, 25);
     assert.equal(startData.characterStats.strength, 14);
     assert.equal(startData.characterStats.maxHealth, 120);
+    assert.ok(startData.imageUrl.startsWith("https://image.pollinations.ai/prompt/"));
 
     // POST #4: valid action with d20 check
     const actionRes = await fetch(`${base}/api/game/action`, {
@@ -154,6 +155,7 @@ test("HTTP game flow supports classes, pacing, d20 checks, restore, and rate lim
     const actionData = await actionRes.json();
     assert.equal(actionRes.status, 200);
     assert.equal(actionData.turnCount, 1);
+    assert.ok(actionData.imageUrl.startsWith("https://image.pollinations.ai/prompt/"));
     assert.ok(actionData.diceRoll && actionData.diceRoll.roll >= 1 && actionData.diceRoll.roll <= 20);
 
     // POST #5: restore snapshot cleanly

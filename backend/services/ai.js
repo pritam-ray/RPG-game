@@ -64,6 +64,22 @@ const THEME_DESCRIPTIONS = {
   "steampunk": "a steampunk Victorian era with steam machines, airships, and rival inventors",
 };
 
+const THEME_VISUAL_STYLES = {
+  "medieval-fantasy": "painterly medieval fantasy concept art, dramatic torchlight",
+  "sci-fi-space": "cinematic sci-fi space opera illustration, cool starlight",
+  "horror-gothic": "moody gothic horror oil painting, fog and moonlight",
+  "cyberpunk": "rainy neon cyberpunk city concept art, wet reflections",
+  "post-apocalyptic": "dusty post-apocalyptic landscape illustration, warm ochre sun",
+  "steampunk": "Victorian steampunk brass and steam concept art, twilight",
+};
+
+export function buildSceneImageUrl(scenePrompt, theme, seed = 1) {
+  const clean = String(scenePrompt || "").trim().slice(0, 180) || "dramatic adventure scene";
+  const style = THEME_VISUAL_STYLES[theme] || "painterly RPG concept art";
+  const fullPrompt = `${clean}, ${style}, no text, no watermark`;
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=960&height=420&nologo=true&seed=${seed}`;
+}
+
 const MOCK_SCENES = {
   "medieval-fantasy": {
     intro: {
@@ -319,6 +335,7 @@ function generateMockResponse(gameState, playerAction, turnCount, diceRoll) {
 
   const event = scenePack.events[turnCount % scenePack.events.length];
   const rollNote = diceRoll ? ` (${diceRoll.label}: ${diceRoll.total})` : "";
+  const scenePrompt = `${event.narration.split(".")[0]}`;
   const statChanges = {
     experience: 20 + Math.floor(Math.random() * 15),
     health: diceRoll && diceRoll.total < 8 ? -8 : Math.floor(Math.random() * 14) - 4,
@@ -337,6 +354,7 @@ function generateMockResponse(gameState, playerAction, turnCount, diceRoll) {
 
   return {
     narration: `You decided to: "${playerAction}"${rollNote}.\n\n${event.narration}`,
+    scenePrompt,
     choices: event.choices,
     statChanges,
     itemsFound,
@@ -410,8 +428,12 @@ export function normalizeStoryResponse(raw, turnCount, maxTurns = 75) {
   }
 
   const rawArc = typeof raw.storyArc === "string" ? raw.storyArc.trim().toLowerCase() : "";
+  const rawVisual = typeof raw.scenePrompt === "string" ? raw.scenePrompt.trim() : "";
+  const fallbackVisual = narration.split(/[.!?]/)[0]?.slice(0, 120) || "dramatic RPG scene";
+
   return {
     narration,
+    scenePrompt: rawVisual || fallbackVisual,
     choices,
     statChanges,
     itemsFound: toStringArray(raw.itemsFound),
@@ -492,9 +514,9 @@ RULES:
 - Write 2-3 vivid paragraphs with concrete consequences, factoring in the player's class and d20 outcome when provided.
 - Offer 3-4 distinct choices with real trade-offs. Set isGameOver: true, gameOverReason, and choices: [] on definitive endings/death (and wrap up at Turn ${maxTurns}).
 - Award +10-30 experience for progress; +1 strength/intelligence/charisma for exceptional feats; negative health/mana for damage/spells.
-- Track itemsFound, itemsUsed (exact existing inventory names), achievements, majorChoice, relationships (e.g. {"NPC Name": "allied|friendly|neutral|suspicious|hostile"}), and storyArc.
+- Track itemsFound, itemsUsed (exact existing inventory names), achievements, majorChoice, relationships (e.g. {"NPC Name": "allied|friendly|neutral|suspicious|hostile"}), storyArc, and a 10-14 word visual scenePrompt (environment/mood only, no text).
 CRITICAL: Respond with ONE valid JSON object ONLY:
-{"narration":"...","choices":["..."],"statChanges":{"health":0,"mana":0,"strength":0,"intelligence":0,"charisma":0,"experience":0},"itemsFound":[],"itemsUsed":[],"achievements":[],"majorChoice":null,"relationships":{},"storyArc":"${phase}","isGameOver":false,"gameOverReason":null}`;
+{"narration":"...","scenePrompt":"10-14 word visual description of this scene","choices":["..."],"statChanges":{"health":0,"mana":0,"strength":0,"intelligence":0,"charisma":0,"experience":0},"itemsFound":[],"itemsUsed":[],"achievements":[],"majorChoice":null,"relationships":{},"storyArc":"${phase}","isGameOver":false,"gameOverReason":null}`;
 
   const messages = [{ role: "system", content: systemPrompt }];
 
@@ -539,10 +561,19 @@ CRITICAL: Respond with ONE valid JSON object ONLY:
 
 export async function generateStory(gameState, playerAction, nextTurnCount = gameState.turnCount, diceRoll = null) {
   const maxTurns = gameState.maxTurns || 75;
+  const seed = Math.abs((gameState.sessionId?.length || 1) * 131 + nextTurnCount * 37);
   const candidates = getConfiguredCandidates();
   if (candidates.length === 0) {
     await new Promise((resolve) => setTimeout(resolve, 300));
-    return { ...generateMockResponse(gameState, playerAction, nextTurnCount, diceRoll), provider: "mock", model: "mock" };
+    const mock = generateMockResponse(gameState, playerAction, nextTurnCount, diceRoll);
+    const scenePrompt = mock.scenePrompt || mock.narration.split(/[.!?]/)[0];
+    return {
+      ...mock,
+      scenePrompt,
+      imageUrl: buildSceneImageUrl(scenePrompt, gameState.theme, seed),
+      provider: "mock",
+      model: "mock",
+    };
   }
 
   const messages = buildMessages(gameState, playerAction, nextTurnCount, diceRoll);
@@ -566,7 +597,12 @@ export async function generateStory(gameState, playerAction, nextTurnCount = gam
       }
 
       const normalized = normalizeStoryResponse(extractJsonObject(content), nextTurnCount, maxTurns);
-      return { ...normalized, provider: candidate.providerId, model: candidate.model };
+      return {
+        ...normalized,
+        imageUrl: buildSceneImageUrl(normalized.scenePrompt, gameState.theme, seed),
+        provider: candidate.providerId,
+        model: candidate.model,
+      };
     } catch (err) {
       console.warn(`⚠️ ${candidate.providerName} (${candidate.model}, Key #${candidate.keyIndex}) failed: ${err.message}`);
       if (err?.status === 404) unavailableModels.add(modelKey);

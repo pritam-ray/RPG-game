@@ -23,6 +23,8 @@ A choice-driven, AI-powered interactive text RPG where every decision shapes you
   - Choose an archetype (`Adventurer`, `Vanguard`, `Arcanist`, `Envoy`) and campaign length (`Short 25`, `Standard 75`, or `Epic 450` turns).
   - Automatic d20 skill checks scaled by your character's `Strength`, `Intellect`, or `Charisma` feed into each AI turn.
   - Tracks `Health`, `Mana`, `Strength`, `Intelligence`, `Charisma`, `Level`, `Experience`, clickable inventory items, milestones, and NPC relationships.
+- **Bespoke World Art & Dynamic Scene Illustrations**:
+  - Each of the 6 worlds ships with bundled widescreen cover art, paired with per-turn AI scene illustrations via Pollinations (`image.pollinations.ai`, no API key required) and seamless local fallback.
 - **Flexible Gameplay & Portable Saves**:
   - Choose from 3–4 tailored AI-generated options (`1`–`4` keyboard shortcuts), press `C` for custom actions, or click inventory items directly to use them.
   - 5 narrative phases (`beginning`, `rising`, `climax`, `resolution`, `ending`) plus dramatic early game-over outcomes.
